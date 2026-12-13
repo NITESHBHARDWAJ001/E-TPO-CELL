@@ -1,4 +1,5 @@
 import { dashboardPath } from '@/lib/dashboard';
+import { useCompanyAddon } from '@/modules/company-drive/CompanyPages';
 import { ConsentGate } from '@/modules/account/ConsentGate';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom';
@@ -155,6 +156,7 @@ export function AppLayout() {
   const isPlatform = pathname.startsWith('/app/platform');
   const recruiterId = useMatch('/app/recruiter/:rid/*')?.params.rid;
   const recruiterAccount = user?.recruiterAccounts?.find((r) => r.id === recruiterId);
+  const companyAddon = Boolean(useCompanyAddon(recruiterId).data?.enabled);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const theme = useTheme();
@@ -178,7 +180,7 @@ export function AppLayout() {
     if (isPlatform) return platformNav;
     if (recruiterId) {
       const r = `/app/recruiter/${recruiterId}`;
-      return [{ title: 'Recruiter portal', items: [{ to: r, label: 'Dashboard', icon: LuLayoutGrid, end: true }, { to: `${r}/drives/new`, label: 'Propose a drive', icon: LuPlus }, { to: `${r}/offers`, label: 'Offers', icon: LuTrophy }] }, { items: [{ to: '/app', label: 'All workspaces', icon: LuBuilding2, end: true }] }];
+      return [{ title: 'Recruiter portal', items: [{ to: r, label: 'Dashboard', icon: LuLayoutGrid, end: true }, ...(companyAddon ? [{ to: `${r}/console`, label: 'Drive console', icon: LuGauge }] : []), { to: `${r}/drives/new`, label: 'Propose a drive', icon: LuPlus }, { to: `${r}/offers`, label: 'Offers', icon: LuTrophy }] }, { items: [{ to: '/app', label: 'All workspaces', icon: LuBuilding2, end: true }] }];
     }
     if (orgId && orgMe) {
       const can = (p: string) => Boolean(orgMe.permissions[p]);
@@ -187,7 +189,7 @@ export function AppLayout() {
         .filter((g) => g.items.length);
     }
     return [{ items: [{ to: '/app', label: 'My workspaces', icon: LuLayoutGrid, end: true }, { to: '/app/join', label: 'Join an organization', icon: LuPlus }] }];
-  }, [isPlatform, orgId, orgMe, recruiterId]);
+  }, [isPlatform, orgId, orgMe, recruiterId, companyAddon]);
 
   // The dashboard of whatever workspace is open; outside one, the person's own.
   const dashboard = isPlatform ? '/app/platform' : orgId ? `/app/org/${orgId}` : recruiterId ? `/app/recruiter/${recruiterId}` : dashboardPath(user);

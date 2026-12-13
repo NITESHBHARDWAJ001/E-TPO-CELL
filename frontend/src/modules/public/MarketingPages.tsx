@@ -201,8 +201,8 @@ export const RecruitersPage = () => (
         title: 'What you can do',
         items: [
           { icon: <LuBriefcase />, title: 'Post roles and requirements', text: 'Share job descriptions, eligibility and stages with the placement office.' },
-          { icon: <LuUsers />, title: 'Review applicants', text: 'Shortlist from candidates whose data was released for your drive.' },
-          { icon: <LuCalendarCheck />, title: 'Schedule and decide', text: 'Coordinate interviews, record feedback and manage offers.' },
+          { icon: <LuUsers />, title: 'Review applicants', text: 'See the candidates the placement office releases for your drive, with the details it shares.' },
+          { icon: <LuCalendarCheck />, title: 'Record and follow up', text: 'Record round outcomes and interview feedback, and see the offers made. The placement office schedules interviews.' },
         ],
       },
     ]}

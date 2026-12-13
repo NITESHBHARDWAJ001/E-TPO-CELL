@@ -3,6 +3,7 @@
  * /api/recruiter/:rid, which only returns their company's drives and the candidates the placement
  * office released, limited to the fields each drive shares.
  */
+import { CompanyUpdatesCard } from '../company-drive/CompanyPages';
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -372,6 +373,7 @@ export function RecruiterDrivePage() {
           </Card>
         </div>
       </div>
+      <CompanyUpdatesCard rid={rid} driveId={driveId} running={live} />
       <Dialog open={Boolean(feedbackFor)} onOpenChange={(o) => !o && setFeedbackFor(null)}>
         <DialogContent>
           <DialogHeader><DialogTitle>Feedback: {feedbackFor?.candidate.fullName}</DialogTitle><DialogDescription>Visible to the placement office. Saving again replaces your earlier feedback.</DialogDescription></DialogHeader>

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { JourneyCard } from '../company-drive/JourneyCard';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -101,6 +102,7 @@ function OpportunityInner() {
       />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
+          {app && <JourneyCard driveId={o.id} />}
           <SkillFitCard driveId={o.id} />
           {app && (
             <Card>

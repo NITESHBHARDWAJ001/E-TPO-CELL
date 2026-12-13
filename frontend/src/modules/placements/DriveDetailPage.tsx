@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { DriveAddonPanel, useStaffDriveAddon } from '../company-drive/OfficePanels';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
@@ -34,6 +35,8 @@ function DriveDetailInner() {
   const q = useQuery({ queryKey: key, queryFn: () => api.get<DriveDetail>(`/orgs/${orgId}/drives/${driveId}`) });
   const [confirm, setConfirm] = useState<null | DriveStatus | 'DELETE'>(null);
   const [tab, setTab] = useState('overview');
+  const addon = useStaffDriveAddon(driveId);
+  const pendingUpdates = addon.data?.updates.filter((u) => u.status === 'PENDING').length ?? 0;
   const refresh = () => { qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ['org', orgId, 'drives'] }); qc.invalidateQueries({ queryKey: ['org', orgId, 'drive-apps', driveId] }); };
   const setStatus = useMutation({
     mutationFn: (status: DriveStatus) => api.post(`/orgs/${orgId}/drives/${driveId}/status`, { status }),
@@ -92,8 +95,10 @@ function DriveDetailInner() {
           {a.applications && <TabsTrigger value="applicants">Applicants & rounds</TabsTrigger>}
           {(a.interviews || a.applications) && <TabsTrigger value="interviews">Interviews</TabsTrigger>}
           {(a.offers || a.applications) && <TabsTrigger value="offers">Offers</TabsTrigger>}
+          {addon.data && <TabsTrigger value="updates">Company & updates{pendingUpdates > 0 && <Badge tone="warning">{pendingUpdates}</Badge>}</TabsTrigger>}
         </TabsList>
         <TabsContent value="overview" className="mt-4"><OverviewTab d={d} /></TabsContent>
+        {addon.data && <TabsContent value="updates" className="mt-4">{tab === 'updates' && <DriveAddonPanel driveId={d.id} companyName={d.company.name} />}</TabsContent>}
         <TabsContent value="eligible" className="mt-4">{tab === 'eligible' && <EligibleTab d={d} />}</TabsContent>
         {a.applications && <TabsContent value="applicants" className="mt-4">{tab === 'applicants' && <ApplicantsTab d={d} onChanged={refresh} />}</TabsContent>}
         {(a.interviews || a.applications) && <TabsContent value="interviews" className="mt-4">{tab === 'interviews' && <InterviewsTab d={d} onChanged={refresh} />}</TabsContent>}

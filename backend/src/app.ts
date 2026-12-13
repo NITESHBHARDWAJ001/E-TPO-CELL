@@ -16,6 +16,7 @@ import { publicRouter } from './modules/public/public.routes.js';
 import { platformRouter } from './modules/platform/platform.routes.js';
 import { invitationsRouter } from './modules/invitations/invitations.routes.js';
 import { recruiterInvitationsRouter, recruiterPortalRouter } from './modules/recruiters/recruiters.routes.js';
+import { companyDrivePortalRouter } from './modules/company-drive/company-drive.routes.js';
 import { membershipsRouter } from './modules/memberships/memberships.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 import { orgRouter } from './modules/organizations/organizations.routes.js';
@@ -68,6 +69,7 @@ export function createApp() {
   app.use('/api/platform', platformRouter);
   app.use('/api/invitations', invitationsRouter);
   app.use('/api/recruiter-invitations', recruiterInvitationsRouter);
+  app.use('/api/recruiter/:rid/company-drive', companyDrivePortalRouter);
   app.use('/api/recruiter', recruiterPortalRouter);
   app.use('/api/memberships', membershipsRouter);
   app.use('/api/notifications', notificationsRouter);

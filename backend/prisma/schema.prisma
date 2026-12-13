@@ -241,6 +241,8 @@ model Organization {
   interviewTemplates  InterviewTemplate[]
   interviewSessions   InterviewSession[]
 
+  companyDriveSetting CompanyDriveSetting?
+
   @@index([status])
 }
 
@@ -328,6 +330,8 @@ model OrganizationMembership {
   taskAssignments     TaskAssignee[]
   submissions         Submission[]
   assessmentAttempts  AssessmentAttempt[]
+
+  driveUpdates DriveUpdateRecipient[]
 
   @@unique([organizationId, userId])
   @@unique([organizationId, studentId])
@@ -1244,6 +1248,9 @@ model PlacementDrive {
   applications DriveApplication[]
   panels       InterviewPanel[]
   offers       Offer[]
+
+  delegation DriveDelegation?
+  updates    DriveUpdate[]
 
   @@index([organizationId, status, applicationDeadline])
   @@index([companyId])
@@ -2236,4 +2243,70 @@ model PrivacyRequest {
 
   @@index([status, dueAt])
   @@index([userId, createdAt])
+}
+
+// ───────────── Company drive add-on ─────────────
+// Everything for the add-on lives in these tables; no existing column changes.
+
+/// One row per college that has ever touched the switch. No row means off.
+model CompanyDriveSetting {
+  organizationId String   @id
+  enabled        Boolean  @default(false)
+  updatedById    String?
+  updatedAt      DateTime @updatedAt
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+}
+
+/// The placement office letting the company run part of one drive itself.
+model DriveDelegation {
+  driveId            String   @id
+  organizationId     String
+  allowDirectUpdates Boolean  @default(false)
+  grantedById        String
+  createdAt          DateTime @default(now())
+
+  drive PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+}
+
+model DriveUpdate {
+  id             String    @id @default(cuid())
+  organizationId String
+  driveId        String
+  /// Null: everyone still in the drive. Otherwise only those at this round.
+  stageId        String?
+  /// GENERAL | SCHEDULE | VENUE | DOCUMENTS | DELAY
+  kind           String    @default("GENERAL")
+  title          String
+  body           String
+  /// PENDING | PUBLISHED | REJECTED | WITHDRAWN
+  status         String    @default("PENDING")
+  /// STAFF | RECRUITER
+  authorKind     String
+  authorUserId   String
+  authorName     String
+  decidedById    String?
+  decisionNote   String?
+  publishedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  drive      PlacementDrive         @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  recipients DriveUpdateRecipient[]
+
+  @@index([driveId, status])
+  @@index([organizationId, createdAt])
+}
+
+/// Who an update was sent to, fixed at publish time so it stays visible after they move on.
+model DriveUpdateRecipient {
+  updateId     String
+  membershipId String
+
+  update     DriveUpdate            @relation(fields: [updateId], references: [id], onDelete: Cascade)
+  membership OrganizationMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@id([updateId, membershipId])
+  @@index([membershipId])
 }

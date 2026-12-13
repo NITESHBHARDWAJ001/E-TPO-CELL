@@ -1,4 +1,5 @@
 import { PrivacyRequestsPage } from '@/modules/super-admin/PrivacyRequestsPage';
+import { CompanyConsolePage } from '@/modules/company-drive/CompanyPages';
 import { Navigate, Outlet, createBrowserRouter, useLocation, useParams } from 'react-router-dom';
 import { LuLoaderCircle } from 'react-icons/lu';
 import { useAuth } from '@/lib/auth';
@@ -136,6 +137,7 @@ export const router = createBrowserRouter([
           { path: 'recruiter/:rid/drives/new', element: <RecruiterProposeDrivePage /> },
           { path: 'recruiter/:rid/drives/:driveId', element: <RecruiterDrivePage /> },
           { path: 'recruiter/:rid/offers', element: <RecruiterOffersPage /> },
+          { path: 'recruiter/:rid/console', element: <CompanyConsolePage /> },
           {
             path: 'platform',
             element: <RequirePlatformAdmin />,
