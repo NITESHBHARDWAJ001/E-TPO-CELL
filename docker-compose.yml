@@ -1,0 +1,90 @@
+# PostgreSQL + API + web. No Redis: background jobs are stored in PostgreSQL.
+# Secrets come from a root .env file (see README "Docker").
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: etpo
+      POSTGRES_USER: etpo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U etpo -d etpo"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    depends_on: { db: { condition: service_healthy } }
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      DATABASE_URL: postgresql://etpo:${POSTGRES_PASSWORD}@db:5432/etpo?schema=public
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?set JWT_ACCESS_SECRET in .env}
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      CORS_ORIGINS: ${APP_URL:-http://localhost:8080}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-console}
+      EMAIL_FROM: ${EMAIL_FROM:-E-TPO Platform <no-reply@localhost>}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      STORAGE_LOCAL_DIR: /data/storage
+      LEGAL_ENTITY_NAME: ${LEGAL_ENTITY_NAME:-}
+      LEGAL_ENTITY_ADDRESS: ${LEGAL_ENTITY_ADDRESS:-}
+      GRIEVANCE_OFFICER_NAME: ${GRIEVANCE_OFFICER_NAME:-}
+      GRIEVANCE_OFFICER_EMAIL: ${GRIEVANCE_OFFICER_EMAIL:-}
+      INTEGRATION_ENCRYPTION_KEY: ${INTEGRATION_ENCRYPTION_KEY:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI:-http://localhost:8080/api/integrations/google/callback}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@localhost}
+      AI_PROVIDER: ${AI_PROVIDER:-groq}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_FALLBACK_KEYS: ${GROQ_FALLBACK_KEYS:-}
+      GROQ_DEFAULT_MODEL: ${GROQ_DEFAULT_MODEL:-openai/gpt-oss-120b}
+      GROK_API_KEY: ${GROK_API_KEY:-}
+    volumes:
+      - storage:/data/storage
+
+  worker:
+    build: { context: ., dockerfile: backend/Dockerfile }
+    depends_on: [api]
+    command: ["node", "dist/src/workers/job-worker.js"]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgresql://etpo:${POSTGRES_PASSWORD}@db:5432/etpo?schema=public
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      LEGAL_ENTITY_NAME: ${LEGAL_ENTITY_NAME:-}
+      GRIEVANCE_OFFICER_NAME: ${GRIEVANCE_OFFICER_NAME:-}
+      GRIEVANCE_OFFICER_EMAIL: ${GRIEVANCE_OFFICER_EMAIL:-}
+      VAPID_PUBLIC_KEY: ${VAPID_PUBLIC_KEY:-}
+      VAPID_PRIVATE_KEY: ${VAPID_PRIVATE_KEY:-}
+      VAPID_SUBJECT: ${VAPID_SUBJECT:-mailto:admin@localhost}
+      APP_URL: ${APP_URL:-http://localhost:8080}
+      CORS_ORIGINS: ${APP_URL:-http://localhost:8080}
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-console}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      AI_PROVIDER: ${AI_PROVIDER:-groq}
+      GROQ_API_KEY: ${GROQ_API_KEY:-}
+      GROQ_FALLBACK_KEYS: ${GROQ_FALLBACK_KEYS:-}
+      GROQ_DEFAULT_MODEL: ${GROQ_DEFAULT_MODEL:-openai/gpt-oss-120b}
+      GROK_API_KEY: ${GROK_API_KEY:-}
+
+  web:
+    build: { context: ., dockerfile: frontend/Dockerfile }
+    depends_on: [api]
+    ports:
+      - "8080:80"
+
+volumes:
+  pgdata:
+  storage:

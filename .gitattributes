@@ -1,0 +1,7 @@
+# One line ending everywhere, so scripts keep working inside Linux containers.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
+*.ico binary
+*.pdf binary
+*.woff2 binary

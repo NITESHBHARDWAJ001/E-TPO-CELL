@@ -1,0 +1,44 @@
+# Dependencies and build output
+node_modules/
+dist/
+build/
+coverage/
+*.tsbuildinfo
+.vite/
+
+# Secrets and environment. Only the example file is committed.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+client_secret*.json
+credentials*.json
+service-account*.json
+
+# Local test logins and private notes
+*.local.md
+
+# Uploaded files (resumes, documents) and database copies.
+# *.sql is not ignored as a whole: Prisma migrations are SQL and must be committed.
+storage/
+uploads/
+*.dump
+*.bak
+*.sqlite
+*.db
+backup*.sql
+
+# Logs, editors and operating system files
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Local tool settings
+.claude/

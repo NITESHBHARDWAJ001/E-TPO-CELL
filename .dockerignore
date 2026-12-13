@@ -1,0 +1,9 @@
+**/node_modules
+**/dist
+**/.env
+**/storage
+.git
+.claude
+docs
+
+**/*.local.md
