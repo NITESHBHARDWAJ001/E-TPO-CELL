@@ -104,7 +104,7 @@ describe.skipIf(!hasDb)('company drive add-on', () => {
     let j = await journey('released');
     expect(j.steps.find((s) => s.key === stage1)!.state).toBe('CURRENT');
     expect(j.steps.find((s) => s.key === stage2)!.state).toBe('UPCOMING');
-    expect(JSON.stringify(j)).not.toMatch(/SECRET-REMARK|91|PASSED/);
+    expect(JSON.stringify(j)).not.toMatch(/SECRET-REMARK|"score"|"outcome"|PASSED/);
 
     await prisma.recruitmentStage.update({ where: { id: stage1 }, data: { resultsPublishedAt: new Date() } });
     await prisma.driveApplication.update({ where: { id: S.released!.applicationId }, data: { currentStageId: stage2, status: 'IN_PROCESS' } });
@@ -136,5 +136,47 @@ describe.skipIf(!hasDb)('company drive add-on', () => {
     expect((await api().get(portal()).set(bearer(company))).status).toBe(404);
     expect((await api().get(`${office()}/journey/${driveId}`).set(bearer(S.released!.token))).status).toBe(404);
     expect(await prisma.driveUpdate.count({ where: { driveId } })).toBe(20);
+  });
+
+  it('shortlists only released candidates, after a preview, and shows students nothing until published', async () => {
+    await api().put(`${office()}/settings`).set(bearer(admin)).send({ enabled: true });
+    await api().put(`${office()}/drives/${driveId}/delegation`).set(bearer(admin)).send({ granted: true });
+    await prisma.stageResult.deleteMany({});
+    await prisma.driveApplication.updateMany({ where: { driveId }, data: { currentStageId: stage2, status: 'IN_PROCESS' } });
+    const second = await createUser({ fullName: 'Student second' });
+    const sm = await addMember(orgId, second.id, [{ key: 'STUDENT', scopeType: 'OWN' }], { userType: 'STUDENT_ALUMNI' });
+    const secondApp = (await prisma.driveApplication.create({ data: { organizationId: orgId, driveId, membershipId: sm.id, currentStageId: stage2, status: 'IN_PROCESS', eligibilitySnapshot: {}, releasedToRecruiterAt: new Date() } })).id;
+
+    const base = `${portal()}/drives/${driveId}/shortlist`;
+    const body = { stageId: stage2, applicationIds: [S.released!.applicationId], others: 'FAILED' };
+    const pre = await api().post(`${base}/preview`).set(bearer(company)).send(body);
+    expect(pre.body).toMatchObject({ shortlisted: 1, others: 1, unknown: 0, names: ['Student released'] });
+    expect(await prisma.stageResult.count()).toBe(0);
+
+    // A candidate the office has not released can be neither shortlisted nor rejected.
+    const sneaky = { ...body, applicationIds: [S.held!.applicationId] };
+    expect((await api().post(`${base}/preview`).set(bearer(company)).send(sneaky)).body).toMatchObject({ shortlisted: 0, unknown: 1, others: 2 });
+    expect((await api().post(base).set(bearer(company)).send({ ...sneaky, expected: { shortlisted: 0, others: 2 } })).status).toBe(409);
+    expect((await api().post(base).set(bearer(company)).send({ ...body, expected: { shortlisted: 1, others: 0 } })).status).toBe(409);
+    expect((await api().post(base).set(bearer(rival)).send({ ...body, expected: { shortlisted: 1, others: 1 } })).status).toBe(404);
+
+    const done = await api().post(base).set(bearer(company)).send({ ...body, expected: { shortlisted: 1, others: 1 } });
+    expect(done.body).toEqual({ shortlisted: 1, others: 1 });
+    const outcomes = await prisma.stageResult.findMany({ where: { stageId: stage2 } });
+    expect(Object.fromEntries(outcomes.map((r) => [r.applicationId, r.outcome]))).toEqual({ [S.released!.applicationId]: 'PASSED', [secondApp]: 'FAILED' });
+    expect((await journey('released')).steps.find((x) => x.key === stage2)!.state).toBe('CURRENT');
+  });
+
+  it('keeps saved filters to the granted company, and closes shortlisting when access is withdrawn', async () => {
+    const base = `${portal()}/drives/${driveId}`;
+    expect((await api().put(`${base}/criteria`).set(bearer(company)).send({ name: 'Strong CGPA', filters: { minCgpa: 8 } })).status).toBe(200);
+    expect((await api().put(`${base}/criteria`).set(bearer(company)).send({ name: 'Bad', filters: { gender: 'x' } })).status).toBe(400);
+    expect((await api().get(`${base}/criteria`).set(bearer(company))).body.items.map((c: { name: string }) => c.name)).toEqual(['Strong CGPA']);
+    expect((await api().get(`${portal(rivalRid)}/drives/${driveId}/criteria`).set(bearer(rival))).status).toBe(404);
+    expect((await api().get(`${base}/criteria`).set(bearer(S.released!.token))).status).toBe(404);
+
+    await api().put(`${office()}/drives/${driveId}/delegation`).set(bearer(admin)).send({ granted: false });
+    expect((await api().get(`${base}/criteria`).set(bearer(company))).status).toBe(403);
+    expect((await api().post(`${base}/shortlist/preview`).set(bearer(company)).send({ stageId: stage2, applicationIds: [S.released!.applicationId] })).status).toBe(403);
   });
 });

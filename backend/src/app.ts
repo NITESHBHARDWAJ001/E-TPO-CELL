@@ -16,7 +16,8 @@ import { publicRouter } from './modules/public/public.routes.js';
 import { platformRouter } from './modules/platform/platform.routes.js';
 import { invitationsRouter } from './modules/invitations/invitations.routes.js';
 import { recruiterInvitationsRouter, recruiterPortalRouter } from './modules/recruiters/recruiters.routes.js';
-import { companyDrivePortalRouter } from './modules/company-drive/company-drive.routes.js';
+import { companyDrivePortalRouter, interviewerRouter } from './modules/company-drive/company-drive.routes.js';
+import { companyNetworkRouter } from './modules/company-drive/network.routes.js';
 import { membershipsRouter } from './modules/memberships/memberships.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
 import { orgRouter } from './modules/organizations/organizations.routes.js';
@@ -31,7 +32,7 @@ export function createApp() {
     cors({
       origin: (origin, cb) => cb(null, !origin || env.corsOrigins.includes(origin)),
       credentials: true,
-      allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-CSRF-Token', 'X-Test-Session', 'X-Interviewer-Token'],
       methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
     }),
   );
@@ -69,8 +70,10 @@ export function createApp() {
   app.use('/api/platform', platformRouter);
   app.use('/api/invitations', invitationsRouter);
   app.use('/api/recruiter-invitations', recruiterInvitationsRouter);
+  app.use('/api/company-network', companyNetworkRouter);
   app.use('/api/recruiter/:rid/company-drive', companyDrivePortalRouter);
   app.use('/api/recruiter', recruiterPortalRouter);
+  app.use('/api/interviewer', interviewerRouter);
   app.use('/api/memberships', membershipsRouter);
   app.use('/api/notifications', notificationsRouter);
   app.use('/api/orgs/:orgId', orgRouter);

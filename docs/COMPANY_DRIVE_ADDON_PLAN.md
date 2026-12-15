@@ -1,6 +1,6 @@
 # Company Drive add-on: plan
 
-Status: planned, not built (13 Dec 2026).
+Status: phases 1 to 8 built (13 Dec 2026), except the Strict test level. Phase 4 needs legal review before use. No coding questions yet.
 
 ## Goal
 A company runs a whole campus drive, in one or many colleges, from one place. Colleges stay in control
@@ -109,4 +109,4 @@ Not included: campus level under a university (changes student scoping), automat
 
 ## Also to correct
 The public "For recruiters" page says recruiters can schedule interviews and manage offers. Today they cannot.
-Fix the wording in phase 1, and restore each claim when its phase ships.
+The wording was corrected in phase 1; restore each claim when its phase ships.

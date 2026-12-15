@@ -119,14 +119,16 @@ async function rawFetch(path: string, init: RequestInit, retried = false): Promi
 
 export const files = {
   /** Upload a file as the raw request body (the API checks the real content type). */
-  upload: async <T>(path: string, file: File, method: 'POST' | 'PUT' = 'POST') => {
+  upload: async <T>(path: string, file: File, method: 'POST' | 'PUT' = 'POST', extra: Record<string, string> = {}) => {
     const res = await rawFetch(path, {
       method,
       body: file,
-      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name) },
+      headers: { 'Content-Type': file.type || 'application/octet-stream', 'X-File-Name': encodeURIComponent(file.name), ...extra },
     });
     return (res.status === 204 ? undefined : await res.json()) as T;
   },
+  /** A private file as a temporary in-page address, for showing it. Revoke it when done. */
+  objectUrl: async (path: string) => URL.createObjectURL(await (await rawFetch(path, { method: 'GET' })).blob()),
   /** Download through the authorised API (files are never exposed as public URLs). */
   download: async (path: string, fallbackName = 'download') => {
     const res = await rawFetch(path, { method: 'GET' });

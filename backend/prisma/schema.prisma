@@ -132,6 +132,8 @@ model User {
   roleAuditLogs         RoleAssignmentAuditLog[]
   recruiterAccess       Recruiter[]
 
+  companyDriveGroups CompanyDriveGroup[]
+
   @@index([status])
 }
 
@@ -1109,6 +1111,8 @@ model Company {
   recruiters       Recruiter[]
   recruiterInvites RecruiterInvitation[]
 
+  visits CompanyVisit[]
+
   @@unique([organizationId, domain])
   @@index([organizationId, normalizedName])
   @@index([organizationId, stageId])
@@ -1252,6 +1256,19 @@ model PlacementDrive {
   delegation DriveDelegation?
   updates    DriveUpdate[]
 
+  shortlistCriteria ShortlistCriteria[]
+
+  companyTests CompanyTest[]
+
+  companyInterviewers   CompanyInterviewer[]
+  companyInterviewPlans CompanyInterviewPlan[]
+
+  companyOfferProposals CompanyOfferProposal[]
+
+  companyGroupEntries CompanyDriveGroupMember[]
+
+  visits CompanyVisit[]
+
   @@index([organizationId, status, applicationDeadline])
   @@index([companyId])
 }
@@ -1302,6 +1319,8 @@ model DriveApplication {
   interviews   Interview[]
   attendance   AttendanceRecord[]
   offers       Offer[]
+
+  companyTestAttempts CompanyTestAttempt[]
 
   @@unique([driveId, membershipId])
   @@index([organizationId, membershipId])
@@ -1364,6 +1383,8 @@ model Interview {
   stage       RecruitmentStage    @relation(fields: [stageId], references: [id], onDelete: Cascade)
   panel       InterviewPanel?     @relation(fields: [panelId], references: [id], onDelete: SetNull)
   feedback    InterviewFeedback[]
+
+  companyAssignments CompanyInterviewAssignment[]
 
   @@index([stageId, scheduledAt])
   @@index([applicationId])
@@ -2309,4 +2330,270 @@ model DriveUpdateRecipient {
 
   @@id([updateId, membershipId])
   @@index([membershipId])
+}
+
+/// A company's saved shortlist filters for one drive.
+model ShortlistCriteria {
+  id              String   @id @default(cuid())
+  organizationId  String
+  companyId       String
+  driveId         String
+  name            String
+  filters         Json
+  createdByUserId String
+  updatedAt       DateTime @updatedAt
+
+  drive PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@unique([driveId, name])
+}
+
+/// A company's own online test for one round. Kept apart from the college's assessments and question bank.
+model CompanyTest {
+  id              String   @id @default(cuid())
+  organizationId  String
+  companyId       String
+  driveId         String
+  stageId         String   @unique
+  title           String
+  instructions    String?
+  durationMinutes Int
+  opensAt         DateTime
+  closesAt        DateTime
+  /// [{ id, type, prompt, options: [{ id, text }], answer, marks, negativeMarks }]
+  questions       Json     @default("[]")
+  /// DRAFT | SUBMITTED | APPROVED
+  status          String   @default("DRAFT")
+  decisionNote    String?
+  decidedById     String?
+  updatedAt       DateTime @updatedAt
+
+  drive    PlacementDrive       @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  attempts CompanyTestAttempt[]
+
+  /// BASIC | STANDARD (camera and whole-screen photos)
+  level      String                 @default("BASIC")
+  exemptions CompanyTestExemption[]
+
+  @@index([driveId])
+}
+
+model CompanyTestAttempt {
+  id            String    @id @default(cuid())
+  testId        String
+  applicationId String
+  /// IN_PROGRESS | SUBMITTED | AUTO_SUBMITTED
+  status        String    @default("IN_PROGRESS")
+  /// Changes whenever the test is reopened, so only one window can answer.
+  sessionKey    String
+  startedAt     DateTime  @default(now())
+  deadlineAt    DateTime
+  submittedAt   DateTime?
+  /// Question and option order frozen at start.
+  paper         Json
+  score         Float?
+  maxScore      Float?
+  percent       Float?
+
+  test        CompanyTest         @relation(fields: [testId], references: [id], onDelete: Cascade)
+  application DriveApplication    @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  answers     CompanyTestAnswer[]
+  events      CompanyTestEvent[]
+
+  /// Set when this attempt has to send photos, with the time the student agreed.
+  captureConsentAt DateTime?
+  /// Keeps the photos past their normal deletion date while a dispute is open.
+  holdEvidence     Boolean              @default(false)
+  captures         CompanyTestCapture[]
+
+  @@unique([testId, applicationId])
+}
+
+model CompanyTestAnswer {
+  attemptId  String
+  questionId String
+  response   Json
+
+  attempt CompanyTestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@id([attemptId, questionId])
+}
+
+/// Things noticed during a test. They inform a person; they never decide anything.
+model CompanyTestEvent {
+  id        String   @id @default(cuid())
+  attemptId String
+  kind      String
+  at        DateTime @default(now())
+
+  attempt CompanyTestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
+
+  @@index([attemptId, at])
+}
+
+/// A camera or screen photo from a test. The file is private; the row outlives its attempt so the
+/// clean-up can still find and delete the file.
+model CompanyTestCapture {
+  id         String   @id @default(cuid())
+  attemptId  String?
+  /// CAMERA | SCREEN
+  kind       String
+  storageKey String   @unique
+  sizeBytes  Int
+  at         DateTime @default(now())
+
+  attempt CompanyTestAttempt? @relation(fields: [attemptId], references: [id], onDelete: SetNull)
+
+  @@index([attemptId, at])
+  @@index([at])
+}
+
+/// The office lets one student take a STANDARD test without photos, e.g. in a supervised lab.
+model CompanyTestExemption {
+  testId        String
+  applicationId String
+  reason        String
+  grantedById   String
+  createdAt     DateTime @default(now())
+
+  test CompanyTest @relation(fields: [testId], references: [id], onDelete: Cascade)
+
+  @@id([testId, applicationId])
+}
+
+/// Someone the company asks to interview. They have no account; a secret link shows their own slots.
+model CompanyInterviewer {
+  id             String    @id @default(cuid())
+  organizationId String
+  driveId        String
+  companyId      String
+  name           String
+  email          String?
+  /// Only the hash of the link's token is kept.
+  tokenHash      String    @unique
+  expiresAt      DateTime
+  revokedAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  drive       PlacementDrive               @relation(fields: [driveId], references: [id], onDelete: Cascade)
+  assignments CompanyInterviewAssignment[]
+
+  @@index([driveId])
+}
+
+model CompanyInterviewAssignment {
+  interviewId   String
+  interviewerId String
+
+  interview   Interview          @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+  interviewer CompanyInterviewer @relation(fields: [interviewerId], references: [id], onDelete: Cascade)
+
+  @@id([interviewId, interviewerId])
+  @@index([interviewerId])
+}
+
+/// A batch of slots the company proposes. Interviews are created only once it is approved.
+model CompanyInterviewPlan {
+  id             String   @id @default(cuid())
+  organizationId String
+  driveId        String
+  stageId        String
+  companyId      String
+  /// { slots: [{ applicationId, startsAt, interviewerIds }], durationMinutes, mode, location, meetingUrl }
+  payload        Json
+  /// PENDING | APPROVED | REJECTED | WITHDRAWN
+  status         String   @default("PENDING")
+  decisionNote   String?
+  createdById    String
+  decidedById    String?
+  createdAt      DateTime @default(now())
+
+  drive PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@index([driveId, status])
+}
+
+/// An offer the company asks the placement office to record. Only an approved one becomes an Offer.
+model CompanyOfferProposal {
+  id             String    @id @default(cuid())
+  organizationId String
+  driveId        String
+  companyId      String
+  applicationId  String
+  title          String
+  ctcLpa         Float?
+  stipendMonthly Int?
+  location       String?
+  joiningDate    DateTime?
+  /// Private PDF. Becomes the offer's letter on approval.
+  letterFileId   String?
+  /// PENDING | APPROVED | REJECTED | WITHDRAWN
+  status         String    @default("PENDING")
+  decisionNote   String?
+  createdById    String
+  decidedById    String?
+  createdAt      DateTime  @default(now())
+
+  drive PlacementDrive @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@index([driveId, status])
+  @@index([applicationId])
+}
+
+/// Drives at different colleges that one company user treats as a single campaign. Private to that user.
+model CompanyDriveGroup {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  createdAt DateTime @default(now())
+
+  user    User                      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  members CompanyDriveGroupMember[]
+
+  @@index([userId])
+}
+
+model CompanyDriveGroupMember {
+  id             String   @id @default(cuid())
+  groupId        String
+  organizationId String
+  recruiterId    String
+  driveId        String
+  createdAt      DateTime @default(now())
+
+  group CompanyDriveGroup @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  drive PlacementDrive    @relation(fields: [driveId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, driveId])
+  @@index([driveId])
+}
+
+/// A company's request to come to campus, and what the placement office decided.
+model CompanyVisit {
+  id              String    @id @default(cuid())
+  organizationId  String
+  companyId       String
+  driveId         String?
+  requestedById   String
+  /// PRESENTATION | TEST | INTERVIEWS | OTHER
+  purpose         String
+  /// ISO times the company asked for.
+  preferred       Json
+  durationMinutes Int
+  visitors        Int
+  needs           String?
+  /// REQUESTED | PROPOSED (office suggested a time) | CONFIRMED | DECLINED | CANCELLED
+  status          String    @default("REQUESTED")
+  startsAt        DateTime?
+  venue           String?
+  note            String?
+  decidedById     String?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  company Company         @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  drive   PlacementDrive? @relation(fields: [driveId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status, startsAt])
+  @@index([companyId])
 }

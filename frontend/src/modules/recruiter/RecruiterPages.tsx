@@ -3,6 +3,7 @@
  * /api/recruiter/:rid, which only returns their company's drives and the candidates the placement
  * office released, limited to the fields each drive shares.
  */
+import { ExtraColleges } from '@/modules/company-drive/network';
 import { CompanyUpdatesCard } from '../company-drive/CompanyPages';
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -183,6 +184,7 @@ export function RecruiterProposeDrivePage() {
   const ov = useOverview(rid);
   const [f, setF] = useState({ title: '', description: '', employmentType: 'FULL_TIME' as EmploymentType, locations: '', ctcMinLpa: '', ctcMaxLpa: '', stipendMonthly: '', compensationNote: '', requiredSkills: '', openings: '', applicationDeadline: '', driveDate: '' });
   const [rules, setRules] = useState<EligibilityRule[]>([]);
+  const [extra, setExtra] = useState<string[]>([]);
   const [stages, setStages] = useState<{ name: string; kind: StageKind }[]>([{ name: 'Online assessment', kind: 'ASSESSMENT' }, { name: 'Technical interview', kind: 'TECHNICAL_INTERVIEW' }, { name: 'HR interview', kind: 'HR_INTERVIEW' }]);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
@@ -199,13 +201,21 @@ export function RecruiterProposeDrivePage() {
     if (Object.keys(errs).length) return;
     setBusy(true);
     try {
-      const r = await api.post<{ id: string }>(`/recruiter/${rid}/drives`, {
+      const drive = {
         title: f.title.trim(), description: f.description.trim(), employmentType: f.employmentType, locations: f.locations.split(',').map((x) => x.trim()).filter(Boolean),
         ctcMinLpa: n(f.ctcMinLpa), ctcMaxLpa: n(f.ctcMaxLpa), stipendMonthly: n(f.stipendMonthly), compensationNote: f.compensationNote.trim() || null,
         requiredSkills: f.requiredSkills.split(',').map((x) => x.trim()).filter(Boolean), openings: n(f.openings),
         applicationDeadline: f.applicationDeadline ? new Date(f.applicationDeadline).toISOString() : null, driveDate: f.driveDate ? new Date(f.driveDate).toISOString() : null,
         eligibilityRules: rules, stages: stages.map((s) => ({ name: s.name.trim(), kind: s.kind })),
-      });
+      };
+      if (extra.length) {
+        await api.post('/company-network/drives', { recruiterIds: [rid, ...extra], drive });
+        toast.success(`Drive proposed to ${extra.length + 1} colleges.`);
+        qc.invalidateQueries({ queryKey: ['recruiter'] });
+        navigate('/app/company-network');
+        return;
+      }
+      const r = await api.post<{ id: string }>(`/recruiter/${rid}/drives`, drive);
       toast.success('Drive proposed. The placement office will review it.');
       qc.invalidateQueries({ queryKey: ['recruiter', rid] });
       navigate(`${base(rid)}/drives/${r.id}`);
@@ -255,6 +265,7 @@ export function RecruiterProposeDrivePage() {
             <Button type="button" size="sm" variant="outline" disabled={stages.length >= 12} onClick={() => setStages((x) => [...x, { name: '', kind: 'OTHER' }])}><LuPlus /> Add round</Button>
           </CardContent>
         </Card>
+        <ExtraColleges rid={rid} chosen={extra} onChange={setExtra} />
       </div>
     </form>
   );

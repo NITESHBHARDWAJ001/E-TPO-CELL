@@ -203,6 +203,15 @@ const companyDrives = (rc: RecruiterContext): Prisma.PlacementDriveWhereInput =>
   OR: [{ status: { in: ['PUBLISHED', 'CLOSED', 'COMPLETED'] } }, { status: { in: ['PROPOSED', 'DRAFT'] }, proposedByRecruiterId: rc.recruiterId }],
 });
 
+/** Staff who run drives, told when a company needs them. */
+export async function officeUserIds(organizationId: string, tx: Tx = prisma) {
+  const rows = await tx.organizationMembership.findMany({
+    where: { organizationId, status: 'ACTIVE', userType: 'ORGANIZATION_STAFF', roles: { some: { role: { permissions: { some: { permission: { key: 'placement.drive.manage' } } } } } } },
+    select: { userId: true },
+  });
+  return rows.map((r) => r.userId);
+}
+
 /** Whether to show the console at all. Answers rather than failing, so the menu can ask. */
 export async function companyStatus(rc: RecruiterContext) {
   return { enabled: await isEnabled(rc.organizationId) };
@@ -242,7 +251,7 @@ export async function companyConsole(rc: RecruiterContext) {
   };
 }
 
-async function companyDrive(rc: RecruiterContext, driveId: string) {
+export async function companyDrive(rc: RecruiterContext, driveId: string) {
   await requireEnabled(rc.organizationId);
   const d = await prisma.placementDrive.findFirst({ where: { ...companyDrives(rc), id: driveId }, include: { delegation: true } });
   if (!d) throw notFound('Drive');
@@ -271,11 +280,7 @@ export async function companyPost(rc: RecruiterContext, driveId: string, input: 
     let recipients = 0;
     if (direct) recipients = await deliver(tx, u, null);
     else {
-      const office = await tx.organizationMembership.findMany({
-        where: { organizationId: rc.organizationId, status: 'ACTIVE', userType: 'ORGANIZATION_STAFF', roles: { some: { role: { permissions: { some: { permission: { key: 'placement.drive.manage' } } } } } } },
-        select: { userId: true },
-      });
-      await notify({ userIds: office.map((o) => o.userId), organizationId: rc.organizationId, type: 'drive.update_review', title: `${rc.companyName} wants to send an update`, body: u.title, link: `/app/org/${rc.organizationId}/drives/${driveId}` }, tx);
+      await notify({ userIds: await officeUserIds(rc.organizationId, tx), organizationId: rc.organizationId, type: 'drive.update_review', title: `${rc.companyName} wants to send an update`, body: u.title, link: `/app/org/${rc.organizationId}/drives/${driveId}` }, tx);
     }
     await audit({ action: direct ? 'company_drive.update_published' : 'company_drive.update_submitted', entityType: 'DriveUpdate', entityId: u.id, organizationId: rc.organizationId, actorUserId: rc.userId, metadata: { driveId, recipients }, req }, tx);
     return { id: u.id, status: direct ? 'PUBLISHED' : 'PENDING', recipients };

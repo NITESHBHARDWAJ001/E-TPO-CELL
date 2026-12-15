@@ -8,6 +8,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { ConfirmDialog } from '@/components/ui/overlays';
 import { api, errorMessage } from '@/lib/api';
 import { useOrg } from '@/lib/org';
+import { OfficeInterviews } from './OfficeInterviews';
+import { OfficeOffers } from './OfficeOffers';
+import { OfficeTests } from './OfficeTests';
 import { UpdateComposer, UpdateList, type DriveUpdate, type UpdateInput } from './common';
 
 interface StaffView {
@@ -67,6 +70,7 @@ export function DriveAddonPanel({ driveId, companyName }: { driveId: string; com
   const d = q.data;
   if (!d) return null;
   return (
+    <>
     <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
       <Card>
         <CardHeader><CardTitle>Updates</CardTitle><CardDescription>Messages to applicants about this drive. Results are still published from “Applicants & rounds”.</CardDescription></CardHeader>
@@ -86,7 +90,7 @@ export function DriveAddonPanel({ driveId, companyName }: { driveId: string; com
             <CardContent className="space-y-3 pt-0">
               <label className="flex items-start gap-3 text-sm">
                 <Checkbox className="mt-0.5" checked={Boolean(d.delegation)} disabled={grant.isPending} onCheckedChange={(c) => grant.mutate({ granted: c === true, allowDirectUpdates: false })} />
-                <span><span className="block font-medium">Can write updates</span><span className="block text-xs text-muted-foreground">Each one waits for your approval and reaches only applicants you have released to them.</span></span>
+                <span><span className="block font-medium">Can run this drive</span><span className="block text-xs text-muted-foreground">Shortlist released candidates and write updates. You still publish results, and each update waits for your approval.</span></span>
               </label>
               <label className="flex items-start gap-3 text-sm">
                 <Checkbox className="mt-0.5" checked={Boolean(d.delegation?.allowDirectUpdates)} disabled={!d.delegation || grant.isPending} onCheckedChange={(c) => grant.mutate({ granted: true, allowDirectUpdates: c === true })} />
@@ -104,5 +108,9 @@ export function DriveAddonPanel({ driveId, companyName }: { driveId: string; com
         <Field label="Reason" htmlFor="reject-reason"><Textarea id="reject-reason" rows={2} value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
       </ConfirmDialog>
     </div>
+    <OfficeTests driveId={driveId} canManage={d.canManage} />
+    <OfficeInterviews driveId={driveId} canManage={d.canManage} />
+    <OfficeOffers driveId={driveId} />
+    </>
   );
 }

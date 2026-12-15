@@ -9,6 +9,7 @@ import { sendQueuedInvitation } from '../modules/students/import.service.js';
 import { finaliseExpired as finaliseInterviews } from '../modules/interviews/interviews.service.js';
 import { CODE_JOB, evaluateCodingAnswer, finaliseExpired } from '../modules/assessments/assessments.service.js';
 
+import { purgeCaptures } from '../modules/company-drive/proctor.service.js';
 import { PUSH_JOB } from '../services/notify.js';
 import { runReminders } from '../services/reminders.js';
 import { pushToUsers } from '../services/push.js';
@@ -54,6 +55,7 @@ async function loop() {
         // Auto-submit assessment attempts whose timer has run out.
         await finaliseExpired();
         await finaliseInterviews(); // close timed-out mock interviews and write their feedback
+        await purgeCaptures(); // company test photos past their retention date
         lastSweep = Date.now();
       }
       if (Date.now() - lastReminders > 5 * 60_000) {

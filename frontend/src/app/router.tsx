@@ -1,4 +1,12 @@
 import { PrivacyRequestsPage } from '@/modules/super-admin/PrivacyRequestsPage';
+import { InterviewsPage as CompanyInterviewsPage } from '@/modules/company-drive/InterviewsPage';
+import { OffersPage as CompanyOffersPage } from '@/modules/company-drive/OffersPage';
+import { CompanyNetworkPage } from '@/modules/company-drive/network';
+import { CompanyVisitsPage, OfficeVisitsPage } from '@/modules/company-drive/visits';
+import { InterviewerPage } from '@/modules/company-drive/InterviewerPage';
+import { TestEditorPage } from '@/modules/company-drive/TestEditorPage';
+import { CompanyTestPage } from '@/modules/company-drive/StudentTest';
+import { ShortlistPage } from '@/modules/company-drive/ShortlistPage';
 import { CompanyConsolePage } from '@/modules/company-drive/CompanyPages';
 import { Navigate, Outlet, createBrowserRouter, useLocation, useParams } from 'react-router-dom';
 import { LuLoaderCircle } from 'react-icons/lu';
@@ -120,6 +128,7 @@ export const router = createBrowserRouter([
   { path: '/verify-email', element: <VerifyEmailPage /> },
   { path: '/invitations/:token', element: <InvitationRoute /> },
   { path: '/p/:token', element: <SharedProfilePage /> },
+  { path: '/interview', element: <InterviewerPage /> },
   { path: '/recruiter-invite/:token', element: <RecruiterInvitePage /> },
   {
     path: '/app',
@@ -133,11 +142,17 @@ export const router = createBrowserRouter([
           { path: 'notifications', element: <NotificationsPage /> },
           { path: 'account', element: <AccountPage /> },
           { path: 'recruiter', element: <RecruiterHomePage /> },
+          { path: 'company-network', element: <CompanyNetworkPage /> },
           { path: 'recruiter/:rid', element: <RecruiterOverviewPage /> },
           { path: 'recruiter/:rid/drives/new', element: <RecruiterProposeDrivePage /> },
           { path: 'recruiter/:rid/drives/:driveId', element: <RecruiterDrivePage /> },
           { path: 'recruiter/:rid/offers', element: <RecruiterOffersPage /> },
           { path: 'recruiter/:rid/console', element: <CompanyConsolePage /> },
+          { path: 'recruiter/:rid/visits', element: <CompanyVisitsPage /> },
+          { path: 'recruiter/:rid/drives/:driveId/interviews', element: <CompanyInterviewsPage /> },
+          { path: 'recruiter/:rid/drives/:driveId/offers', element: <CompanyOffersPage /> },
+          { path: 'recruiter/:rid/drives/:driveId/shortlist', element: <ShortlistPage /> },
+          { path: 'recruiter/:rid/drives/:driveId/rounds/:stageId/test', element: <TestEditorPage /> },
           {
             path: 'platform',
             element: <RequirePlatformAdmin />,
@@ -157,6 +172,7 @@ export const router = createBrowserRouter([
             element: <OrgGate />,
             children: [
               { index: true, element: <OrgOverviewPage /> },
+              { path: 'company-test/:testId', element: <CompanyTestPage /> },
               { path: 'members', element: <MembersPage /> },
               { path: 'members/:membershipId', element: <MemberDetailPage /> },
               { path: 'invitations', element: <InvitationsPage /> },
@@ -187,6 +203,7 @@ export const router = createBrowserRouter([
               { path: 'placements', element: <PlacementsOverviewPage /> },
               { path: 'placements/policy', element: <PlacementPolicyPage /> },
               { path: 'drives', element: <DrivesPage /> },
+              { path: 'campus-visits', element: <OfficeVisitsPage /> },
               { path: 'drives/new', element: <DriveEditorPage /> },
               { path: 'drives/:driveId', element: <DriveDetailPage /> },
               { path: 'drives/:driveId/edit', element: <DriveEditorPage /> },

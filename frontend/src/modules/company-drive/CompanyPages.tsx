@@ -36,7 +36,7 @@ export function CompanyConsolePage() {
   const sum = (f: (d: Console['drives'][number]) => number) => drives.reduce((n, d) => n + f(d), 0);
   return (
     <>
-      <PageHeader eyebrow={`Recruiting at ${organization.name}`} title="Drive console" description="Where each drive stands, counting only the candidates the placement office has shared with you." />
+      <PageHeader eyebrow={`Recruiting at ${organization.name}`} title="Drive console" description="Where each drive stands, counting only the candidates the placement office has shared with you." actions={<Button variant="outline" asChild><Link to="/app/company-network">All colleges</Link></Button>} />
       <div className="mb-5 grid gap-3 sm:grid-cols-4">
         <StatCard label="Running drives" value={drives.filter((d) => ['PUBLISHED', 'CLOSED'].includes(d.status)).length} />
         <StatCard label="Shared candidates" value={sum((d) => d.candidates)} />
@@ -54,7 +54,12 @@ export function CompanyConsolePage() {
                     <CardTitle className="flex flex-wrap items-center gap-2">{d.title} <DriveStatusBadge status={d.status} /> {d.granted && <Badge tone="teal">You can send updates</Badge>}</CardTitle>
                     <CardDescription>{d.candidates} shared · {d.selected} selected · {d.rejected} not selected{d.driveDate ? ` · drive on ${formatDate(d.driveDate)}` : ''}</CardDescription>
                   </div>
-                  {d.status !== 'CANCELLED' && <Button variant="outline" size="sm" asChild><Link to={`/app/recruiter/${rid}/drives/${d.id}`}>Open drive</Link></Button>}
+                  <div className="flex gap-2">
+                    {d.granted && ['PUBLISHED', 'CLOSED'].includes(d.status) && <Button size="sm" asChild><Link to={`/app/recruiter/${rid}/drives/${d.id}/shortlist`}>Shortlist</Link></Button>}
+                    {d.granted && ['PUBLISHED', 'CLOSED'].includes(d.status) && <Button size="sm" variant="outline" asChild><Link to={`/app/recruiter/${rid}/drives/${d.id}/interviews`}>Interviews</Link></Button>}
+                    {d.granted && ['PUBLISHED', 'CLOSED', 'COMPLETED'].includes(d.status) && <Button size="sm" variant="outline" asChild><Link to={`/app/recruiter/${rid}/drives/${d.id}/offers`}>Offers</Link></Button>}
+                    {d.status !== 'CANCELLED' && <Button variant="outline" size="sm" asChild><Link to={`/app/recruiter/${rid}/drives/${d.id}`}>Open drive</Link></Button>}
+                  </div>
                 </CardHeader>
                 <CardContent className="space-y-3 pt-0">
                   <ol className="flex flex-wrap gap-2">
@@ -93,7 +98,7 @@ export function CompanyUpdatesCard({ rid, driveId, running }: { rid: string; dri
   if (!d) return null;
   return (
     <Card className="mt-5">
-      <CardHeader><CardTitle>Updates to students</CardTitle><CardDescription>{d.delegation ? (d.delegation.allowDirectUpdates ? 'Your updates reach shared candidates immediately.' : 'The placement office approves each update before students see it.') : 'Ask the placement office to give your company access to send updates for this drive.'}</CardDescription></CardHeader>
+      <CardHeader>{d.delegation && running && <Button size="sm" className="mb-2 self-start" asChild><Link to={`/app/recruiter/${rid}/drives/${driveId}/shortlist`}>Shortlist candidates</Link></Button>}{d.delegation && running && <Button size="sm" variant="outline" className="mb-2 self-start" asChild><Link to={`/app/recruiter/${rid}/drives/${driveId}/interviews`}>Interviews</Link></Button>}{d.delegation && <Button size="sm" variant="outline" className="mb-2 self-start" asChild><Link to={`/app/recruiter/${rid}/drives/${driveId}/offers`}>Offers</Link></Button>}<CardTitle>Updates to students</CardTitle><CardDescription>{d.delegation ? (d.delegation.allowDirectUpdates ? 'Your updates reach shared candidates immediately.' : 'The placement office approves each update before students see it.') : 'Ask the placement office to give your company access to send updates for this drive.'}</CardDescription></CardHeader>
       <CardContent className="grid gap-6 pt-0 lg:grid-cols-2">
         <UpdateList updates={d.updates} actions={(u) => u.status === 'PENDING' && u.authorKind === 'RECRUITER' && <Button size="sm" variant="outline" onClick={() => withdraw.mutate(u.id)}>Withdraw</Button>} />
         {d.delegation && running && <UpdateComposer stages={d.stages} busy={post.isPending} submitLabel={d.delegation.allowDirectUpdates ? 'Send to candidates' : 'Submit for approval'} hint="Reaches candidates shared with you who are still in the drive." onSubmit={(v, reset) => post.mutate(v, { onSuccess: reset })} />}

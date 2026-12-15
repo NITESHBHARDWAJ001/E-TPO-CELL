@@ -89,6 +89,8 @@ const orgNav = (base: string): NavGroup[] => [
       { to: `${base}/placements`, label: 'Overview', icon: LuChartColumn, perms: ['placement.application.read'], userType: 'ORGANIZATION_STAFF', end: true },
       { to: `${base}/drives`, label: 'Drives', icon: LuBriefcase, perms: ['placement.drive.read'], userType: 'ORGANIZATION_STAFF' },
       { to: `${base}/offers`, label: 'Offers', icon: LuTrophy, perms: ['placement.offer.manage', 'placement.application.read'], userType: 'ORGANIZATION_STAFF' },
+      // Shown only where the college has the company drive add-on on (see below).
+      { to: `${base}/campus-visits`, label: 'Campus visits', icon: LuCalendarRange, perms: ['placement.drive.manage'], userType: 'ORGANIZATION_STAFF' },
       { to: `${base}/placements/policy`, label: 'Placement policy', icon: LuScale, perms: ['placement.policy.manage'] },
     ],
   },
@@ -164,6 +166,9 @@ export function AppLayout() {
   const { data: orgMeData } = useQuery({ ...orgMeQuery(orgId ?? ''), enabled: Boolean(orgId), retry: false });
   const orgMe: OrgMe | null = orgId ? (orgMeData ?? null) : null;
 
+  const managesVisits = Boolean(orgMe?.userType === 'ORGANIZATION_STAFF' && orgMe.permissions['placement.drive.manage']?.organization);
+  const visitsOn = Boolean(useQuery({ queryKey: ['org', orgId, 'company-drive', 'settings'], queryFn: () => api.get<{ enabled: boolean }>(`/orgs/${orgId}/company-drive/settings`), enabled: managesVisits, retry: false }).data?.enabled) && managesVisits;
+
   useEffect(() => setMobileOpen(false), [pathname]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -180,16 +185,16 @@ export function AppLayout() {
     if (isPlatform) return platformNav;
     if (recruiterId) {
       const r = `/app/recruiter/${recruiterId}`;
-      return [{ title: 'Recruiter portal', items: [{ to: r, label: 'Dashboard', icon: LuLayoutGrid, end: true }, ...(companyAddon ? [{ to: `${r}/console`, label: 'Drive console', icon: LuGauge }] : []), { to: `${r}/drives/new`, label: 'Propose a drive', icon: LuPlus }, { to: `${r}/offers`, label: 'Offers', icon: LuTrophy }] }, { items: [{ to: '/app', label: 'All workspaces', icon: LuBuilding2, end: true }] }];
+      return [{ title: 'Recruiter portal', items: [{ to: r, label: 'Dashboard', icon: LuLayoutGrid, end: true }, ...(companyAddon ? [{ to: `${r}/console`, label: 'Drive console', icon: LuGauge }, { to: `${r}/visits`, label: 'Campus visits', icon: LuCalendarRange }] : []), { to: `${r}/drives/new`, label: 'Propose a drive', icon: LuPlus }, { to: `${r}/offers`, label: 'Offers', icon: LuTrophy }] }, { items: [{ to: '/app', label: 'All workspaces', icon: LuBuilding2, end: true }] }];
     }
     if (orgId && orgMe) {
       const can = (p: string) => Boolean(orgMe.permissions[p]);
       return orgNav(`/app/org/${orgId}`)
-        .map((g) => ({ ...g, items: g.items.filter((i) => (!i.perms || i.perms.some(can)) && (!i.userType || i.userType === orgMe.userType)) }))
+        .map((g) => ({ ...g, items: g.items.filter((i) => (!i.perms || i.perms.some(can)) && (!i.userType || i.userType === orgMe.userType) && (visitsOn || !i.to.endsWith('/campus-visits'))) }))
         .filter((g) => g.items.length);
     }
     return [{ items: [{ to: '/app', label: 'My workspaces', icon: LuLayoutGrid, end: true }, { to: '/app/join', label: 'Join an organization', icon: LuPlus }] }];
-  }, [isPlatform, orgId, orgMe, recruiterId, companyAddon]);
+  }, [isPlatform, orgId, orgMe, recruiterId, companyAddon, visitsOn]);
 
   // The dashboard of whatever workspace is open; outside one, the person's own.
   const dashboard = isPlatform ? '/app/platform' : orgId ? `/app/org/${orgId}` : recruiterId ? `/app/recruiter/${recruiterId}` : dashboardPath(user);
@@ -358,7 +363,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   students: 'Students', profile: 'My profile', import: 'Bulk import', alumni: 'Alumni', directory: 'Directory', mentorship: 'Mentorship',
   referrals: 'Referrals', events: 'Events', me: 'My alumni profile',
   companies: 'Companies', analytics: 'Analytics', announcements: 'Announcements', discover: 'Discover', 'follow-ups': 'Follow-ups', drives: 'Drives', edit: 'Edit', placements: 'Placements', policy: 'Placement policy', offers: 'Offers',
-  opportunities: 'Opportunities', preparation: 'My preparation', learning: 'Learning', tasks: 'Tasks', mine: 'My tasks', reviews: 'Review queue', groups: 'Student groups', questions: 'Question bank', interviews: 'Mock interviews', assessments: 'Assessments', results: 'Results', attempts: 'Attempt', 'my-offers': 'My offers', attend: 'Attendance', recruiter: 'Recruiter portal',
+  opportunities: 'Opportunities', preparation: 'My preparation', learning: 'Learning', tasks: 'Tasks', mine: 'My tasks', reviews: 'Review queue', groups: 'Student groups', questions: 'Question bank', interviews: 'Mock interviews', assessments: 'Assessments', results: 'Results', attempts: 'Attempt', 'my-offers': 'My offers', attend: 'Attendance', recruiter: 'Recruiter portal', 'campus-visits': 'Campus visits', visits: 'Campus visits', 'company-network': 'All colleges',
 };
 
 function Breadcrumbs({ orgName, recruiterCompany }: { orgName?: string; recruiterCompany?: string }) {

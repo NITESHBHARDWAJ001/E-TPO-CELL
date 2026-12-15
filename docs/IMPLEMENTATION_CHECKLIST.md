@@ -82,3 +82,13 @@ A module is only ticked when its backend works end-to-end; UI-only work is never
 
 - [x] Security audit and fixes (not an independent penetration test)
 - [~] Legal compliance: pages, consent, data rights built; operator details and legal review outstanding
+
+## Company drive add-on (`docs/COMPANY_DRIVE_ADDON_PLAN.md`)
+- [x] Phase 1: off-by-default switch, per-drive company access, updates with approval, company console, student progress
+- [x] Phase 2: shortlisting filters, saved filters, bulk and CSV selection with preview
+- [x] Phase 3: online test run by the company (Basic safeguards; no coding questions yet)
+- [~] Phase 4: Standard level built (photos, face count, review, auto-deletion). Legal review needed before use; Strict level not built
+- [x] Phase 5: interview scheduling, meet links, interviewer access
+- [x] Phase 6: company offers with letter, office approval, reply tracking
+- [x] Phase 7: one company across many colleges (grouped drives, propose to several, copy a test)
+- [x] Phase 8: campus visit requests and shared calendar

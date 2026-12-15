@@ -385,11 +385,83 @@ The browser walkthrough covered:
 2. Build the Docker images once and fix anything that breaks.
 3. Phase 4 (see `docs/IMPLEMENTATION_CHECKLIST.md`): skill development.
 
-## Remaining phases
+## Company drive add-on, phase 1 (13 Dec 2026)
 
-Phases 4–6 have not been started. That covers:
-- AI recommendations and outreach drafting, with TPO approval
-- learning paths, assessments and mock interviews
-- analytics
+Off by default; a college turns it on under Settings. Migration `company_drive_addon` only creates tables.
+The placement office grants a company access per drive; company updates wait for approval unless the office
+allows direct sending, and reach only applicants released to that company. Students see their progress and
+updates on the drive page. Verified: 195 tests pass (10 new, existing ones unchanged) and the office, company
+and student flow in the browser. Not verified: push delivery of these notifications to a real device.
+The company cannot yet shortlist, set tests or schedule interviews.
 
-Some marketing pages describe these features. Each one is marked _In development_ there.
+## Company drive add-on, phase 2 (13 Dec 2026)
+
+Shortlisting for companies the office has granted a drive: filters on released data (name, CGPA, 10th, 12th,
+backlogs, skills, department, graduation year), saved filters, tick-all, CSV download and upload, and a preview
+before outcomes are recorded. The office still publishes. Migration `company_drive_shortlist` adds one table.
+Verified: 197 tests pass; filter, save, preview, send and CSV round trip in the browser with two test students.
+Not verified: behaviour with hundreds of candidates (the list is not paged).
+
+## Company drive add-on, phase 3 (13 Dec 2026): online test, Basic level
+
+- The company writes a test for one round (one or several correct options, number, short text). The placement office approves it or sends it back with a reason; any edit needs approval again.
+- Only released candidates waiting at that round see it. Server timer, shuffled questions and options, one active window, answers saved as typed.
+- Leaving the tab or window, leaving full screen, copy, paste, right-click and reopening are recorded with their time. Students are told this and agree before starting. Flags record no outcome.
+- Company and office see scores and flags; students see no score. The office can allow a retake. Shortlisting can filter by score, and the score is stored with the round result.
+- Company questions use their own tables (migration `company_drive_tests`); college assessments and question bank are unchanged.
+
+Verified: 204 backend tests pass, frontend builds, and a browser run covered write, send, approve, take, submit and view score.
+
+Known gaps: no coding questions; the browser reports the flags, so they can be suppressed by a determined student and other programs cannot be seen; no camera or screen capture (phase 4); not load tested; flags and answers have no automatic deletion yet; legal review of the consent wording is needed before real use.
+
+## Company drive add-on, phase 4 (13 Dec 2026): camera and screen safeguards
+
+- A company can set a test to **Standard**. The student agrees separately, turns on the camera, shares the entire screen, then starts. A camera and a screen photo are sent about every 30 seconds.
+- MediaPipe (`@mediapipe/tasks-vision`, Apache 2.0) counts faces in the student's browser. It does not identify anyone. Its WebAssembly and model file (`frontend/public/models/blaze_face_short_range.tflite`) are served from this site.
+- Flags: camera or share stopped (test pauses), second screen, no face, more than one face, face check unavailable. Flags record no outcome.
+- Photos are private files. Only placement staff who manage drives can open them; each view is audited. The company sees counts. Deleted after 90 days by the worker, unless held for a dispute. The office can excuse a student (supervised lab).
+- Production headers now allow the camera on this site and WebAssembly (`frontend/security-headers.conf`).
+
+## Company drive add-on, phase 5 (13 Dec 2026): interviews
+
+- The company adds interviewers and proposes slots with a meeting link; slots can run in parallel or as one panel, and double-booking is refused.
+- The office approves, unless the company may post directly on that drive. Approved slots are ordinary interview records, so existing office and student screens show them.
+- Interviewers have no account: a private link (hashed, 30 days, revocable) shows only their own slots, with released fields and no contact details. They rate and mark attendance.
+
+Verified (phases 4 and 5): backend tests pass, frontend builds, and a browser run covered a Standard test with stand-in camera and screen (photos, face flag, pause, office review) and an interview from request to rating.
+
+Known gaps: not tried with a real camera or screen; the browser takes the photos, so a modified browser can skip or fake them; no Strict level (Safe Exam Browser); about 4 MB compressed downloads for the face check; not load tested; the privacy notice and data export do not yet cover test photos and records; legal review of the notice and retention is **required before real use**. The job worker must run for automatic deletion.
+
+## Company drive add-on, phase 6 (13 Dec 2026): offers
+
+- For each candidate the office has published as selected, the company sends role, pay, place, joining date and a PDF letter. It can withdraw while the office has not decided.
+- The office reads the letter and either records the offer or sends it back with a reason. Recording creates an ordinary offer through the existing offer logic, so the student's notice, accept or decline, and reports are unchanged.
+- The student sees nothing, including the letter, before it is recorded. The company then sees the reply and joining, never the office's notes. Letters of rejected or withdrawn proposals are deleted.
+- Needs the offer permission on the office side.
+
+Verified: access tests pass, frontend builds, and a browser run covered company send, office record, student accept and the company seeing it. Not built: bulk offers, and marking joining from the company side (the office does that).
+
+## Company drive add-on, phase 7 (14 Dec 2026): many colleges
+
+- No new account to trust: the link between colleges is the person's own recruiter accounts, each already invited by that college. `/app/company-network` shows their drives at every college that has the add-on on.
+- "Propose a drive" can send the same proposal to other colleges. Each college reviews, edits and publishes its own copy.
+- Existing drives, including ones a college created, can be grouped. Groups are private to the person who made them; colleges do not see them.
+- A round's test can be copied to the same-named round in the group's other drives, as a draft each college approves. Colleges without granted access, or with a test already there, are skipped and reported.
+- No student data crosses colleges.
+
+Verified: isolation tests pass, frontend builds, and a browser run covered proposing to two colleges and copying a test.
+
+Known limits: colleagues in the same company do not share groups; updates, interviews and offers are still handled college by college; if windows differ between colleges, questions can leak from the earlier one.
+
+## Company drive add-on, phase 8 (14 Dec 2026): campus visits
+
+- A company asks to visit with up to three times, purpose, headcount and needs. The office confirms one with a venue, suggests another time, or declines with a reason. A confirmed visit can be cancelled by either side with a reason.
+- Calendar on both sides: confirmed visits, drive days and dated rounds. A company sees other companies only as "Another visit".
+- Two confirmed visits can't overlap in the same venue (typed name, not case sensitive).
+- Office side needs organization-wide drive management, so department coordinators are refused. The menu item appears only where the add-on is on.
+
+Verified: access and clash tests pass, frontend builds, and a browser run covered request and confirm (suggest, accept, decline and cancel are covered by tests only). Not built: calendar export or sync, reminders, and a venue list.
+
+## Company drive add-on: what is left
+
+Phases 1 to 8 are built. Left: the Strict test level (Safe Exam Browser), coding questions in company tests, a load test, and the legal review needed before camera and screen capture is used. The main platform's open items are in `docs/IMPLEMENTATION_CHECKLIST.md`.
