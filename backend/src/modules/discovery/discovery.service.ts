@@ -6,6 +6,7 @@
  *   - RE-ENGAGE: companies already in the CRM that hired or ran drives before but have gone quiet
  * AI "ideas" are a separate, clearly labelled action: names to research, never saved or contacted automatically.
  */
+import { cached } from '../../lib/ttl-cache.js';
 import { z } from 'zod';
 import type { Request } from 'express';
 import type { Prisma } from '@prisma/client';
@@ -35,7 +36,11 @@ const top = <T extends string>(counts: Map<T, number>, n: number) => [...counts.
 const bump = <T extends string>(m: Map<T, number>, k: T) => m.set(k, (m.get(k) ?? 0) + 1);
 
 /** Aggregated, scope-limited picture of what the cohort wants. Groups under MIN_GROUP are suppressed. */
-export async function cohortDemand(ctx: OrgContext) {
+export function cohortDemand(ctx: OrgContext) {
+  return cached(`demand:${ctx.organizationId}:${ctx.userId}`, 60_000, () => buildCohortDemand(ctx));
+}
+
+async function buildCohortDemand(ctx: OrgContext) {
   const scope = membershipScopeWhere(ctx, 'student.profile.read');
   if (!scope) return { students: 0, roles: [], locations: [], skills: [] };
   const profiles = await prisma.studentProfile.findMany({

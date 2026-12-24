@@ -2,6 +2,9 @@ export type VerificationStatus = 'DRAFT' | 'SUBMITTED' | 'VERIFIED' | 'CHANGES_R
 export type SectionKey = 'semesters' | 'backlogs' | 'skills' | 'projects' | 'experiences' | 'certifications' | 'achievements';
 export type ShareSection = 'summary' | 'skills' | 'projects' | 'experiences' | 'certifications' | 'achievements' | 'academics';
 
+export type CareerPath = 'SEEKING' | 'HIGHER_STUDIES' | 'OWN_BUSINESS' | 'GOVT_EXAMS' | 'NOT_INTERESTED';
+export const CAREER_PATH_LABEL: Record<CareerPath, string> = { SEEKING: 'Looking for a job', HIGHER_STUDIES: 'Higher studies', OWN_BUSINESS: 'Own business', GOVT_EXAMS: 'Preparing for government exams', NOT_INTERESTED: 'Not looking for a campus job' };
+
 export interface CareerPreferences {
   roles?: string[];
   locations?: string[];
@@ -39,6 +42,15 @@ export interface StudentProfile {
   twelfthPercent: number | null;
   diplomaPercent: number | null;
   gapYears: number;
+  /** Set when the college loaded or confirmed the marks; the student can then only fill blanks. */
+  marksLockedAt: string | null;
+  officialActiveBacklogs: number | null;
+  officialTotalBacklogs: number | null;
+  careerPath: CareerPath;
+  careerPathDetail: string | null;
+  placementBlockedAt: string | null;
+  placementBlockedUntil: string | null;
+  placementBlockReason: string | null;
   careerPreferences: CareerPreferences;
   verificationStatus: VerificationStatus;
   submittedAt: string | null;
@@ -159,6 +171,7 @@ export interface AlumniProfile {
   openToReferrals: boolean;
   mentorshipTopics: string[];
   directoryVisible: boolean;
+  confirmedAt?: string | null;
   employments: { id: string; company: string; title: string; location: string | null; startDate: string; endDate: string | null; isCurrent: boolean }[];
 }
 

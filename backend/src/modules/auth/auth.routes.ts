@@ -3,9 +3,10 @@ import { env } from '../../config/env.js';
 import { asyncHandler } from '../../lib/http.js';
 import { randomToken } from '../../lib/crypto.js';
 import { prisma } from '../../lib/prisma.js';
-import { authenticate, authOf } from '../../middleware/auth.js';
+import { authenticateBeforeTerms, authOf } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { CSRF_COOKIE, REFRESH_COOKIE, authLimiter, requireCsrf } from '../../middleware/security.js';
+import * as twoFactor from './two-factor.service.js';
 import * as schemas from './auth.schemas.js';
 import * as auth from './auth.service.js';
 
@@ -105,7 +106,7 @@ authRouter.post(
 // ── Authenticated ──
 authRouter.get(
   '/me',
-  authenticate,
+  authenticateBeforeTerms,
   asyncHandler(async (req, res) => {
     res.json(await auth.getMe(authOf(req).userId));
   }),
@@ -113,7 +114,7 @@ authRouter.get(
 
 authRouter.patch(
   '/me',
-  authenticate,
+  authenticateBeforeTerms,
   validate({ body: schemas.updateMeBody }),
   asyncHandler(async (req, res) => {
     const { userId } = authOf(req);
@@ -124,7 +125,7 @@ authRouter.patch(
 
 authRouter.post(
   '/resend-verification',
-  authenticate,
+  authenticateBeforeTerms,
   authLimiter,
   asyncHandler(async (req, res) => {
     const user = await prisma.user.findUniqueOrThrow({ where: { id: authOf(req).userId } });
@@ -134,8 +135,42 @@ authRouter.post(
 );
 
 authRouter.post(
+  '/two-factor/setup',
+  authenticateBeforeTerms,
+  authLimiter,
+  validate({ body: schemas.passwordOnlyBody }),
+  asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await twoFactor.setup(authOf(req).userId, req.body.password));
+  }),
+);
+
+authRouter.post(
+  '/two-factor/enable',
+  authenticateBeforeTerms,
+  authLimiter,
+  validate({ body: schemas.codeOnlyBody }),
+  asyncHandler(async (req, res) => {
+    const { userId, sessionId } = authOf(req);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(await twoFactor.enable(userId, sessionId, req.body.code, req));
+  }),
+);
+
+authRouter.post(
+  '/two-factor/disable',
+  authenticateBeforeTerms,
+  authLimiter,
+  validate({ body: schemas.passwordAndCodeBody }),
+  asyncHandler(async (req, res) => {
+    await twoFactor.disable(authOf(req).userId, req.body.password, req.body.code, req);
+    res.status(204).end();
+  }),
+);
+
+authRouter.post(
   '/change-password',
-  authenticate,
+  authenticateBeforeTerms,
   authLimiter,
   validate({ body: schemas.changePasswordBody }),
   asyncHandler(async (req, res) => {

@@ -4,7 +4,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { QRCodeSVG } from 'qrcode.react';
 import { toast } from 'sonner';
-import { LuCalendarPlus, LuDownload, LuEye, LuEyeOff, LuMessageSquare, LuPencil, LuPlus, LuQrCode, LuSend, LuTrash2, LuUsers } from 'react-icons/lu';
+import { LuCalendarPlus, LuClipboardCheck, LuDownload, LuMonitorCheck, LuUserMinus, LuEye, LuEyeOff, LuMessageSquare, LuPencil, LuPlus, LuQrCode, LuSend, LuTrash2, LuUsers } from 'react-icons/lu';
 import { Button } from '@/components/ui/button';
 import { Field, Input, Select, Textarea } from '@/components/ui/form-controls';
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Table, TBody, TD, TH, THead, TR } from '@/components/ui/primitives';
@@ -17,7 +17,9 @@ import type { Paged } from '@/types/api';
 import type { ApplicationRow, DriveDetail, DriveStatus, EligibilityRow, InterviewRow, Outcome, Panel } from '@/types/placements';
 import { RequirePerm } from '../organization/shared';
 import { AppStatusBadge, DriveStatusBadge, EMPLOYMENT_LABEL, formatCtc, OutcomeBadge, RELEASABLE, RuleList, STAGE_KIND_LABEL } from './common';
+import { bondLine } from './Bond';
 import { OffersTable } from './DrivesPages';
+import { ChangeDialog, ExportDialog, RecheckDialog, type Change } from './ApplicantTools';
 
 const OUTCOMES: Outcome[] = ['PENDING', 'PASSED', 'FAILED', 'ABSENT', 'ON_HOLD'];
 const OUTCOME_LABEL: Record<Outcome, string> = { PENDING: 'Pending', PASSED: 'Passed', FAILED: 'Not selected', ABSENT: 'Absent', ON_HOLD: 'On hold' };
@@ -74,6 +76,7 @@ function DriveDetailInner() {
         actions={
           <>
             {statusActions.map((s) => <Button key={s.to} variant={s.variant ?? 'default'} onClick={() => setConfirm(s.to)}>{s.label}</Button>)}
+            {(a.manage || a.interviews) && ['PUBLISHED', 'CLOSED'].includes(d.status) && <Button variant="outline" asChild><Link to={path(`/drives/${d.id}/day`)}><LuMonitorCheck /> Drive day</Link></Button>}
             {a.manage && !['COMPLETED', 'CANCELLED'].includes(d.status) && <Button variant="outline" asChild><Link to={path(`/drives/${d.id}/edit`)}><LuPencil /> Edit</Link></Button>}
             {a.manage && ['DRAFT', 'PROPOSED'].includes(d.status) && <Button variant="ghost" size="icon" aria-label="Delete drive" onClick={() => setConfirm('DELETE')}><LuTrash2 /></Button>}
           </>
@@ -129,10 +132,12 @@ function OverviewTab({ d }: { d: DriveDetail }) {
             <KeyValue items={[
               { label: 'Package', value: formatCtc(d.ctcMinLpa, d.ctcMaxLpa, d.stipendMonthly) },
               { label: 'Compensation note', value: d.compensationNote ?? '—' },
+              { label: 'Bond', value: <span className="whitespace-normal">{bondLine(d) ?? 'Not stated'}</span> },
               { label: 'Locations', value: d.locations.join(', ') || '—' },
               { label: 'Openings', value: d.openings ?? '—' },
               { label: 'Venue', value: d.venue ?? '—' },
               { label: 'Skills', value: d.requiredSkills.join(', ') || '—' },
+              { label: 'Season', value: d.season?.name ?? '—' },
               { label: 'Résumé', value: d.resumeRequired ? 'Required' : 'Optional' },
               { label: 'Withdrawal', value: d.allowWithdrawal ? 'Allowed while in process' : 'Not allowed' },
             ]} />
@@ -198,7 +203,7 @@ function EligibleTab({ d }: { d: DriveDetail }) {
       </div>
       {list.isLoading ? <TableSkeleton rows={8} cols={5} /> : list.error ? <ErrorState error={list.error} onRetry={list.refetch} /> : !list.data?.items.length ? <EmptyState icon={<LuUsers />} title="No students" /> : (
         <>
-          <Table>
+          <Table stack>
             <THead><TR><TH>Student</TH><TH>Department</TH><TH>Batch</TH><TH>Eligibility</TH><TH>Application</TH></TR></THead>
             <TBody>
               {list.data.items.map((r) => (
@@ -236,6 +241,8 @@ function ApplicantsTab({ d, onChanged }: { d: DriveDetail; onChanged: () => void
   const [draft, setDraft] = useState<Draft>({});
   const [publishing, setPublishing] = useState(false);
   const [qrStage, setQrStage] = useState<string | null>(null);
+  const [tool, setTool] = useState<null | 'export' | 'recheck'>(null);
+  const [change, setChange] = useState<Change | null>(null);
   const stage = d.stages.find((s) => s.id === stageId);
   const key = ['org', orgId, 'drive-apps', d.id, { stageId, status, q, page }];
   const list = useQuery({
@@ -289,6 +296,8 @@ function ApplicantsTab({ d, onChanged }: { d: DriveDetail; onChanged: () => void
         )}
         <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder="Search applicant" className="w-56" />
         {stage && live && (d.access.manage || d.access.interviews) && <Button size="sm" variant="outline" onClick={() => setQrStage(stage.id)}><LuQrCode /> Attendance QR</Button>}
+        <Button size="sm" variant="outline" onClick={() => setTool('export')}><LuDownload /> Download</Button>
+        {live && <Button size="sm" variant="outline" onClick={() => setTool('recheck')}><LuClipboardCheck /> Check again</Button>}
         {stage && live && d.access.publishResults && <Button size="sm" className="ml-auto" onClick={() => setPublishing(true)} disabled={dirty.length > 0} title={dirty.length ? 'Save outcomes first' : undefined}><LuSend /> Publish round results</Button>}
       </div>
       {stage && !live && <p className="border-b px-4 py-2 text-xs text-muted-foreground">Rounds can be run once the drive is published.</p>}
@@ -305,11 +314,12 @@ function ApplicantsTab({ d, onChanged }: { d: DriveDetail; onChanged: () => void
             <Button size="sm" variant="outline" loading={release.isPending} onClick={() => release.mutate(true)}><LuEye /> Release to recruiters</Button>
             <Button size="sm" variant="ghost" loading={release.isPending} onClick={() => release.mutate(false)}><LuEyeOff /> Hide</Button>
           </>}
+          {d.access.manage && live && <Button size="sm" variant="ghost" onClick={() => setChange({ kind: 'remove', ids: [...picked] })}><LuUserMinus /> Take out</Button>}
         </div>
       )}
       {list.isLoading ? <TableSkeleton rows={8} cols={6} /> : list.error ? <ErrorState error={list.error} onRetry={list.refetch} /> : !rows.length ? <EmptyState icon={<LuUsers />} title={stageId ? 'No active candidates at this round' : 'No applicants yet'} /> : (
         <>
-          <Table>
+          <Table stack>
             <THead>
               <TR>
                 <TH className="w-8"><input type="checkbox" aria-label="Select all" className="size-4" checked={allPicked} onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((r) => r.id)) : new Set())} /></TH>
@@ -326,8 +336,8 @@ function ApplicantsTab({ d, onChanged }: { d: DriveDetail; onChanged: () => void
                   <TR key={r.id} className={cn(draft[r.id] && 'bg-primary/5')}>
                     <TD><input type="checkbox" aria-label={`Select ${r.fullName}`} className="size-4" checked={picked.has(r.id)} onChange={(e) => setPicked((p) => { const n = new Set(p); if (e.target.checked) n.add(r.id); else n.delete(r.id); return n; })} /></TD>
                     <TD className="font-medium">{r.fullName}<div className="text-xs text-muted-foreground">{[r.studentId, r.department, r.batch].filter(Boolean).join(' · ')}</div></TD>
-                    <TD className="text-sm tabular">{r.cgpa != null ? `${r.cgpa} / ${r.cgpaScale ?? 10}` : '—'}{r.activeBacklogs > 0 && <div className="text-xs text-destructive">{r.activeBacklogs} backlog{r.activeBacklogs === 1 ? '' : 's'}</div>}</TD>
-                    <TD><AppStatusBadge status={r.status} /></TD>
+                    <TD className="text-sm tabular">{r.cgpa != null ? `${r.cgpa} / ${r.cgpaScale ?? 10}` : '—'}{r.activeBacklogs > 0 && <div className="text-xs text-destructive">{r.activeBacklogs} backlog{r.activeBacklogs === 1 ? '' : 's'}</div>}{r.marksVerified && <div className="text-xs text-muted-foreground">college record</div>}</TD>
+                    <TD><AppStatusBadge status={r.status} />{r.closedReason && <div className="mt-0.5 max-w-44 text-xs text-muted-foreground">{r.closedReason === 'OFFER_ACCEPTED' ? 'Took another offer' : r.closedNote ?? 'Taken out by the office'}</div>}{r.status === 'WITHDRAWN' && d.access.manage && live && <Button size="sm" variant="ghost" onClick={() => setChange({ kind: 'reinstate', row: r })}>Put back</Button>}{d.access.publishResults && !stage && ['REJECTED', 'SELECTED', 'IN_PROCESS'].includes(r.status) && <CorrectLink d={d} row={r} onPick={(id) => setChange({ kind: 'correct', row: r, stageId: id })} />}</TD>
                     {stage ? (
                       <>
                         <TD>{r.attendedStageIds.includes(stage.id) ? <Badge tone="success">Present</Badge> : <span className="text-xs text-muted-foreground">—</span>}</TD>
@@ -373,9 +383,18 @@ function ApplicantsTab({ d, onChanged }: { d: DriveDetail; onChanged: () => void
         loading={publish.isPending}
         onConfirm={() => publish.mutate()}
       />
+      {tool === 'export' && <ExportDialog d={d} stageId={stageId} onClose={() => setTool(null)} />}
+      {tool === 'recheck' && <RecheckDialog d={d} canRemove={d.access.manage} onClose={() => setTool(null)} onRemove={(ids) => { setTool(null); setChange({ kind: 'remove', ids }); }} />}
+      {change && <ChangeDialog d={d} change={change} onClose={() => setChange(null)} onDone={() => { setPicked(new Set()); refresh(); }} />}
       {qrStage && <AttendanceQrDialog driveId={d.id} stageId={qrStage} stageName={d.stages.find((s) => s.id === qrStage)?.name ?? ''} onClose={() => { setQrStage(null); refresh(); }} />}
     </Card>
   );
+}
+
+/** Offers to correct the latest published result, which is the only one the server lets anyone change. */
+function CorrectLink({ d, row, onPick }: { d: DriveDetail; row: ApplicationRow; onPick: (stageId: string) => void }) {
+  const last = [...d.stages].reverse().find((s) => s.resultsPublishedAt && row.results.some((r) => r.stageId === s.id && r.outcome !== 'PENDING'));
+  return last ? <Button size="sm" variant="ghost" onClick={() => onPick(last.id)}>Correct result</Button> : null;
 }
 
 function AttendanceQrDialog({ driveId, stageId, stageName, onClose }: { driveId: string; stageId: string; stageName: string; onClose: () => void }) {

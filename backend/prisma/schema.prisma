@@ -113,6 +113,11 @@ model User {
   failedLogins    Int        @default(0)
   lockedUntil     DateTime?
   lastLoginAt     DateTime?
+  /// Two-step sign-in. The secret is AES-GCM encrypted; recovery codes are SHA-256 hashes, removed once used.
+  totpSecretEnc   String?
+  totpEnabledAt   DateTime?
+  totpLastStep    Int?
+  recoveryCodes   String[]   @default([])
   createdAt       DateTime   @default(now())
   updatedAt       DateTime   @updatedAt
   deletedAt       DateTime?
@@ -232,6 +237,10 @@ model Organization {
   placementPolicy     PlacementPolicy?
   drives              PlacementDrive[]
   offers              Offer[]
+  offerReports        OfferReport[]
+  officeQuestions     OfficeQuestion[]
+  placementSeasons    PlacementSeason[]
+  experiences         InterviewExperience[]
   recruiters          Recruiter[]
   recruiterInvites    RecruiterInvitation[]
   learningPaths       LearningPath[]
@@ -325,6 +334,9 @@ model OrganizationMembership {
   followUps           FollowUp[]            @relation("FollowUpAssignee")
   applications        DriveApplication[]
   offers              Offer[]
+  offerReports        OfferReport[]
+  officeQuestions     OfficeQuestion[]
+  experiences         InterviewExperience[]
   pathEnrollments     PathEnrollment[]
   itemProgress        ItemProgress[]
   milestoneProgress   MilestoneProgress[]
@@ -655,44 +667,57 @@ enum ProfileVerificationStatus {
 
 /// One per student/alumni membership. Profile sections hang off it and cascade with it.
 model StudentProfile {
-  id                 String                    @id @default(cuid())
-  organizationId     String
-  membershipId       String                    @unique
-  userId             String
-  headline           String?
-  about              String?
-  dateOfBirth        DateTime?
-  gender             String?
-  phone              String?
-  currentCity        String?
-  hometown           String?
-  linkedinUrl        String?
-  githubUrl          String?
-  portfolioUrl       String?
+  id                     String                    @id @default(cuid())
+  organizationId         String
+  membershipId           String                    @unique
+  userId                 String
+  headline               String?
+  about                  String?
+  dateOfBirth            DateTime?
+  gender                 String?
+  phone                  String?
+  currentCity            String?
+  hometown               String?
+  linkedinUrl            String?
+  githubUrl              String?
+  portfolioUrl           String?
   /// CGPA on `cgpaScale`. Academic fields are verification-sensitive.
-  cgpa               Float?
-  cgpaScale          Float                     @default(10)
-  tenthPercent       Float?
-  twelfthPercent     Float?
-  diplomaPercent     Float?
-  gapYears           Int                       @default(0)
+  cgpa                   Float?
+  cgpaScale              Float                     @default(10)
+  tenthPercent           Float?
+  twelfthPercent         Float?
+  diplomaPercent         Float?
+  gapYears               Int                       @default(0)
+  /// Backlog counts from the college record. When set they replace the counts the student typed.
+  officialActiveBacklogs Int?
+  officialTotalBacklogs  Int?
+  /// Marks came from the college record, so the student can no longer edit them.
+  marksLockedAt          DateTime?
+  /// SEEKING | HIGHER_STUDIES | OWN_BUSINESS | GOVT_EXAMS | NOT_INTERESTED
+  careerPath             String                    @default("SEEKING")
+  careerPathDetail       String?
+  careerPathAt           DateTime?
+  /// Barred from applying by the placement office, optionally until a date.
+  placementBlockedAt     DateTime?
+  placementBlockedUntil  DateTime?
+  placementBlockReason   String?
   /// { roles: string[], locations: string[], jobTypes: string[], expectedCtcLpa?: number, willingToRelocate?: boolean }
-  careerPreferences  Json                      @default("{}")
-  verificationStatus ProfileVerificationStatus @default(DRAFT)
-  submittedAt        DateTime?
-  verifiedAt         DateTime?
-  verifiedById       String?
-  verificationNote   String?
-  completeness       Int                       @default(0)
+  careerPreferences      Json                      @default("{}")
+  verificationStatus     ProfileVerificationStatus @default(DRAFT)
+  submittedAt            DateTime?
+  verifiedAt             DateTime?
+  verifiedById           String?
+  verificationNote       String?
+  completeness           Int                       @default(0)
   /// Public share link (opt-in, revocable). Token stored as SHA-256 hash.
-  shareTokenHash     String?                   @unique
-  shareEnabledAt     DateTime?
-  shareExpiresAt     DateTime?
+  shareTokenHash         String?                   @unique
+  shareEnabledAt         DateTime?
+  shareExpiresAt         DateTime?
   /// Sections exposed through the share link, e.g. ["summary","skills","projects"]
-  sharedSections     String[]                  @default([])
-  createdAt          DateTime                  @default(now())
-  updatedAt          DateTime                  @updatedAt
-  deletedAt          DateTime?
+  sharedSections         String[]                  @default([])
+  createdAt              DateTime                  @default(now())
+  updatedAt              DateTime                  @updatedAt
+  deletedAt              DateTime?
 
   organization   Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   membership     OrganizationMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
@@ -900,9 +925,9 @@ model StudentImport {
 // ═══════════════════════════════ Phase 2: Alumni ═══════════════════════════════
 
 model AlumniProfile {
-  id               String   @id @default(cuid())
+  id               String    @id @default(cuid())
   organizationId   String
-  membershipId     String   @unique
+  membershipId     String    @unique
   userId           String
   graduationYear   Int?
   currentCompany   String?
@@ -911,14 +936,16 @@ model AlumniProfile {
   location         String?
   linkedinUrl      String?
   bio              String?
-  openToMentor     Boolean  @default(false)
-  openToReferrals  Boolean  @default(false)
-  mentorshipTopics String[] @default([])
+  openToMentor     Boolean   @default(false)
+  openToReferrals  Boolean   @default(false)
+  mentorshipTopics String[]  @default([])
   /// Opt-out of the organization's alumni directory.
-  directoryVisible Boolean  @default(true)
-  transitionedAt   DateTime @default(now())
-  createdAt        DateTime @default(now())
-  updatedAt        DateTime @updatedAt
+  directoryVisible Boolean   @default(true)
+  transitionedAt   DateTime  @default(now())
+  /// Last time the graduate said these details are still right.
+  confirmedAt      DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   membership   OrganizationMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
@@ -1108,6 +1135,7 @@ model Company {
   followUps        FollowUp[]
   drives           PlacementDrive[]
   offers           Offer[]
+  experiences      InterviewExperience[]
   recruiters       Recruiter[]
   recruiterInvites RecruiterInvitation[]
 
@@ -1202,12 +1230,18 @@ model FollowUp {
 
 /// Organization-wide placement policy, evaluated for every drive in addition to the drive's rules.
 model PlacementPolicy {
-  id             String   @id @default(cuid())
-  organizationId String   @unique
+  id                String   @id @default(cuid())
+  organizationId    String   @unique
   /// EligibilityRule[] (see placements/eligibility.ts)
-  rules          Json     @default("[]")
-  updatedById    String?
-  updatedAt      DateTime @updatedAt
+  rules             Json     @default("[]")
+  /// What happens when a student accepts a job offer: NONE | ONE_JOB | ONE_JOB_UPGRADE (may still sit for clearly better roles)
+  acceptRule        String   @default("NONE")
+  upgradeMinPercent Float?
+  upgradeMinCtcLpa  Float?
+  /// Default number of days a student has to answer an offer. Empty = no limit.
+  offerReplyDays    Int?
+  updatedById       String?
+  updatedAt         DateTime @updatedAt
 
   organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 }
@@ -1224,11 +1258,19 @@ model PlacementDrive {
   ctcMaxLpa             Float?
   stipendMonthly        Int?
   compensationNote      String?
+  /// Service agreement. null = the company has not said, 0 = no bond.
+  bondMonths            Int?
+  /// Rupees payable for leaving early.
+  bondAmount            Int?
+  /// Which original documents the company keeps, if any.
+  bondDocuments         String?
+  bondNote              String?
   requiredSkills        String[]  @default([])
   openings              Int?
   applicationDeadline   DateTime?
   driveDate             DateTime?
   venue                 String?
+  seasonId              String?
   /// EligibilityRule[] evaluated against student facts (see placements/eligibility.ts)
   eligibilityRules      Json      @default("[]")
   /// Ignore the organization placement policy for this drive (e.g. dream companies).
@@ -1248,6 +1290,7 @@ model PlacementDrive {
 
   organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   company      Company            @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  season       PlacementSeason?   @relation(fields: [seasonId], references: [id], onDelete: SetNull)
   stages       RecruitmentStage[]
   applications DriveApplication[]
   panels       InterviewPanel[]
@@ -1269,22 +1312,25 @@ model PlacementDrive {
 
   visits CompanyVisit[]
 
+  questions OfficeQuestion[]
+
   @@index([organizationId, status, applicationDeadline])
   @@index([companyId])
 }
 
 model RecruitmentStage {
-  id                 String    @id @default(cuid())
+  id                 String          @id @default(cuid())
   driveId            String
   position           Int
   name               String
   /// SCREENING | ASSESSMENT | GROUP_DISCUSSION | TECHNICAL_INTERVIEW | HR_INTERVIEW | OTHER
-  kind               String    @default("OTHER")
+  kind               String          @default("OTHER")
   scheduledAt        DateTime?
   venue              String?
   resultsPublishedAt DateTime?
-  createdAt          DateTime  @default(now())
-  updatedAt          DateTime  @updatedAt
+  driveDay           DriveDayEntry[]
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
 
   drive           PlacementDrive     @relation(fields: [driveId], references: [id], onDelete: Cascade)
   results         StageResult[]
@@ -1309,6 +1355,9 @@ model DriveApplication {
   eligibilitySnapshot   Json
   releasedToRecruiterAt DateTime?
   withdrawnAt           DateTime?
+  /// Why the application was closed by someone other than the student: OFFER_ACCEPTED | POLICY | STAFF
+  closedReason          String?
+  closedNote            String?
   createdAt             DateTime  @default(now())
   updatedAt             DateTime  @updatedAt
 
@@ -1318,6 +1367,7 @@ model DriveApplication {
   results      StageResult[]
   interviews   Interview[]
   attendance   AttendanceRecord[]
+  driveDay     DriveDayEntry[]
   offers       Offer[]
 
   companyTestAttempts CompanyTestAttempt[]
@@ -1340,6 +1390,8 @@ model StageResult {
   decidedByKind   String?
   decidedByUserId String?
   decidedAt       DateTime?
+  correctedAt     DateTime?
+  correctionNote  String?
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -1446,11 +1498,26 @@ model Offer {
   driveId           String?
   applicationId     String?
   title             String
+  /// JOB | INTERNSHIP. Internships never count as a placement.
+  kind              String    @default("JOB")
   ctcLpa            Float?
   stipendMonthly    Int?
   location          String?
   joiningDate       DateTime?
-  /// EXTENDED | ACCEPTED | DECLINED | REVOKED | JOINED
+  /// Service agreement. null = the company has not said, 0 = no bond.
+  bondMonths        Int?
+  /// Rupees payable for leaving early.
+  bondAmount        Int?
+  /// Which original documents the company keeps, if any.
+  bondDocuments     String?
+  bondNote          String?
+  /// The student has to answer by this time, otherwise the offer becomes EXPIRED.
+  replyBy           DateTime?
+  /// Set while the student shares a public "is this offer genuine" link.
+  verifyCode        String?   @unique
+  /// Why it was closed without the student answering: OTHER_OFFER_ACCEPTED
+  closedReason      String?
+  /// EXTENDED | ACCEPTED | DECLINED | REVOKED | JOINED | EXPIRED
   status            String    @default("EXTENDED")
   offerLetterFileId String?   @unique
   isOffCampus       Boolean   @default(false)
@@ -2525,6 +2592,13 @@ model CompanyOfferProposal {
   stipendMonthly Int?
   location       String?
   joiningDate    DateTime?
+  /// Service agreement. null = the company has not said, 0 = no bond.
+  bondMonths     Int?
+  /// Rupees payable for leaving early.
+  bondAmount     Int?
+  /// Which original documents the company keeps, if any.
+  bondDocuments  String?
+  bondNote       String?
   /// Private PDF. Becomes the offer's letter on approval.
   letterFileId   String?
   /// PENDING | APPROVED | REJECTED | WITHDRAWN
@@ -2596,4 +2670,169 @@ model CompanyVisit {
 
   @@index([organizationId, status, startsAt])
   @@index([companyId])
+}
+
+// ───────────── Placement season, drive day, interview experiences, error log ─────────────
+
+/// One placement cycle. Students belong to it through their batch's graduation year, so graduates still count.
+model PlacementSeason {
+  id              String    @id @default(cuid())
+  organizationId  String
+  name            String
+  graduationYears Int[]
+  startsOn        DateTime?
+  endsOn          DateTime?
+  isCurrent       Boolean   @default(false)
+  /// Set when the season is closed; `finalFigures` keeps the numbers as they were that day.
+  closedAt        DateTime?
+  finalFigures    Json?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  drives       PlacementDrive[]
+
+  @@unique([organizationId, name])
+}
+
+/// Where a candidate is on the day of the drive, for one round.
+model DriveDayEntry {
+  id            String    @id @default(cuid())
+  stageId       String
+  applicationId String
+  /// WAITING | CALLED | IN_ROOM | DONE | LEFT
+  state         String    @default("WAITING")
+  room          String?
+  arrivedAt     DateTime  @default(now())
+  calledAt      DateTime?
+  startedAt     DateTime?
+  doneAt        DateTime?
+
+  stage       RecruitmentStage @relation(fields: [stageId], references: [id], onDelete: Cascade)
+  application DriveApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+
+  @@unique([stageId, applicationId])
+  @@index([stageId, state, arrivedAt])
+}
+
+/// What a student or graduate remembers of a company's process. Shown only after staff approve it.
+model InterviewExperience {
+  id             String    @id @default(cuid())
+  organizationId String
+  membershipId   String
+  companyId      String
+  role           String
+  year           Int
+  /// { name: string, questions: string[], notes?: string }[]
+  rounds         Json
+  /// SELECTED | NOT_SELECTED | WAITING
+  outcome        String
+  difficulty     Int
+  advice         String?
+  anonymous      Boolean   @default(false)
+  /// PENDING | PUBLISHED | REJECTED
+  status         String    @default("PENDING")
+  reviewNote     String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  membership   OrganizationMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  company      Company                @relation(fields: [companyId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status, companyId])
+  @@index([membershipId])
+}
+
+/// An offer a student got on their own, with its letter, waiting for the office to check. Becomes an Offer when approved.
+model OfferReport {
+  id             String    @id @default(cuid())
+  organizationId String
+  membershipId   String
+  /// As the student wrote it. The office matches it to a Company on approval.
+  companyName    String
+  title          String
+  kind           String    @default("JOB")
+  ctcLpa         Float?
+  stipendMonthly Int?
+  location       String?
+  joiningDate    DateTime?
+  bondMonths     Int?
+  bondAmount     Int?
+  bondDocuments  String?
+  bondNote       String?
+  /// Private PDF. Moves to the offer on approval.
+  letterFileId   String?   @unique
+  /// NEEDS_LETTER | PENDING | APPROVED | REJECTED
+  status         String    @default("NEEDS_LETTER")
+  reviewNote     String?
+  reviewedById   String?
+  reviewedAt     DateTime?
+  offerId        String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization Organization           @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  membership   OrganizationMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status, createdAt])
+  @@index([membershipId])
+}
+
+/// A student's question to the placement office. Private to the two of them unless the office publishes its own wording.
+model OfficeQuestion {
+  id                String    @id @default(cuid())
+  organizationId    String
+  membershipId      String
+  driveId           String?
+  /// WAITING | ANSWERED | CLOSED
+  status            String    @default("WAITING")
+  lastMessageAt     DateTime  @default(now())
+  /// Rewritten by staff, so nothing private from the conversation is shown. Never names the student.
+  publishedQuestion String?
+  publishedAnswer   String?
+  publishedAt       DateTime?
+  createdAt         DateTime  @default(now())
+
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  membership   OrganizationMembership  @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  drive        PlacementDrive?         @relation(fields: [driveId], references: [id], onDelete: SetNull)
+  messages     OfficeQuestionMessage[]
+
+  @@index([organizationId, status, lastMessageAt])
+  @@index([organizationId, driveId, publishedAt])
+  @@index([membershipId])
+}
+
+model OfficeQuestionMessage {
+  id           String   @id @default(cuid())
+  questionId   String
+  authorUserId String
+  fromOffice   Boolean
+  body         String
+  createdAt    DateTime @default(now())
+
+  question OfficeQuestion @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([questionId, createdAt])
+}
+
+/// Unexpected failures, grouped. Holds no request bodies or personal data.
+model ErrorEvent {
+  id          String    @id @default(cuid())
+  fingerprint String    @unique
+  /// API | WEB | WORKER
+  source      String
+  message     String
+  stack       String?
+  route       String?
+  count       Int       @default(1)
+  firstAt     DateTime  @default(now())
+  lastAt      DateTime  @default(now())
+  alertedAt   DateTime?
+  resolvedAt  DateTime?
+
+  @@index([resolvedAt, lastAt])
 }

@@ -10,6 +10,8 @@ import { ctxOf, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { storage } from '../../services/storage/index.js';
 import * as svc from './students.service.js';
+import * as records from './records.service.js';
+import { buildResumeBody, buildResumePdf } from './resume-builder.js';
 import * as imports from './import.service.js';
 import * as resumeAi from './resume-analysis.service.js';
 import {
@@ -80,6 +82,26 @@ studentsRouter.post(
   validate({ params: idParams }),
   asyncHandler(async (req, res) => {
     res.json(await imports.queueImportEmails(ctxOf(req), req.params.id!, req));
+  }),
+);
+
+// An Excel sheet in, the CSV text the import screens use out. Nothing is stored.
+studentsRouter.post(
+  '/students/sheet-to-csv',
+  requirePermission('student.create', 'student.update'),
+  express.raw({ type: 'application/octet-stream', limit: '5mb' }),
+  asyncHandler(async (req, res) => {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw badRequest('Send the Excel file as the request body');
+    res.json({ csv: records.sheetToCsv(req.body) });
+  }),
+);
+
+studentsRouter.post(
+  '/students/marks-import',
+  requirePermission('student.update'),
+  validate({ body: records.marksBody }),
+  asyncHandler(async (req, res) => {
+    res.json(await records.importMarks(ctxOf(req), req.body, req));
   }),
 );
 
@@ -185,6 +207,51 @@ studentsRouter.delete(
     const p = req.params as z.infer<typeof itemParams>;
     const a = await svc.resolveStudent(ctx, p.target, 'write');
     res.json(await svc.deleteSectionItem(ctx, a, p.section, p.itemId));
+  }),
+);
+
+studentsRouter.put(
+  '/students/:target/career-path',
+  validate({ params: targetParams, body: records.careerPathBody }),
+  asyncHandler(async (req, res) => {
+    const ctx = ctxOf(req);
+    const a = await svc.resolveStudent(ctx, (req.params as TP).target, 'write');
+    await records.setCareerPath(ctx, a, req.body, req);
+    res.status(204).end();
+  }),
+);
+
+studentsRouter.put(
+  '/students/:target/marks-lock',
+  requirePermission('student.update'),
+  validate({ params: targetParams, body: z.object({ locked: z.boolean() }) }),
+  asyncHandler(async (req, res) => {
+    const ctx = ctxOf(req);
+    const a = await svc.resolveStudent(ctx, (req.params as TP).target, 'write');
+    await records.setMarksLock(ctx, a, req.body.locked, req);
+    res.status(204).end();
+  }),
+);
+
+studentsRouter.put(
+  '/students/:target/placement-block',
+  requirePermission('placement.drive.manage'),
+  validate({ params: idParams.omit({ id: true }).extend({ target: cuidParam }), body: records.blockBody }),
+  asyncHandler(async (req, res) => {
+    await records.setBlock(ctxOf(req), (req.params as TP).target, req.body, req);
+    res.status(204).end();
+  }),
+);
+
+// Builds a PDF from the profile and keeps it as a new résumé version.
+studentsRouter.post(
+  '/students/:target/resumes/build',
+  validate({ params: targetParams, body: buildResumeBody }),
+  asyncHandler(async (req, res) => {
+    const ctx = ctxOf(req);
+    const a = await svc.resolveStudent(ctx, (req.params as TP).target, 'write');
+    const { pdf, dropped } = await buildResumePdf(a, req.body);
+    res.status(201).json({ ...(await svc.uploadResume(ctx, a, pdf, 'resume.pdf', req.body.label || 'Built from profile')), dropped });
   }),
 );
 

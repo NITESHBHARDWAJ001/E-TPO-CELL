@@ -16,6 +16,10 @@ const EnvSchema = z.object({
   LOG_LEVEL: z.enum(['fatal', 'error', 'warn', 'info', 'debug', 'trace', 'silent']).default('info'),
 
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
+  /** Database connections per API process. Unset keeps Prisma's default (2 x CPU cores + 1). Multiply by the number of processes when sizing Postgres. */
+  /** Log any database query slower than this many milliseconds (statement only, never values). Unset = off. */
+  SLOW_QUERY_MS: z.coerce.number().int().min(1).optional(),
+  DB_POOL_SIZE: z.coerce.number().int().min(1).max(200).optional(),
 
   JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
   ACCESS_TOKEN_TTL_SECONDS: z.coerce.number().int().min(60).max(3600).default(900),

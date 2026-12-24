@@ -15,6 +15,7 @@ import { prisma, type Tx } from '../../lib/prisma.js';
 import { randomToken, sha256 } from '../../lib/crypto.js';
 import { badRequest, conflict, forbidden, notFound } from '../../lib/errors.js';
 import { audit } from '../../services/audit.js';
+import { formatInZone, orgZone } from '../../lib/time.js';
 import { notify } from '../../services/notify.js';
 import type { OrgContext } from '../../rbac/context.js';
 import { driveForRecruiter, type RecruiterContext } from '../recruiters/recruiters.service.js';
@@ -151,16 +152,17 @@ async function check(tx: Tx, driveId: string, stageId: string, companyId: string
   if ((await tx.companyInterviewer.count({ where: { id: { in: people }, driveId, companyId, revokedAt: null } })) !== people.length) throw badRequest('Unknown or removed interviewer');
 
   // Slots already booked for these people, leaving out the ones this batch replaces.
+  const memberOf = new Map((await tx.driveApplication.findMany({ where: { id: { in: appIds } }, select: { id: true, membershipId: true } })).map((a) => [a.id, a.membershipId]));
   const booked = await tx.interview.findMany({
-    where: { status: 'SCHEDULED', NOT: { applicationId: { in: appIds }, stageId }, OR: [{ applicationId: { in: appIds } }, { companyAssignments: { some: { interviewerId: { in: people } } } }] },
-    select: { applicationId: true, scheduledAt: true, durationMinutes: true, companyAssignments: { select: { interviewerId: true } } },
+    where: { status: 'SCHEDULED', NOT: { applicationId: { in: appIds }, stageId }, OR: [{ application: { membershipId: { in: [...memberOf.values()] } } }, { companyAssignments: { some: { interviewerId: { in: people } } } }] },
+    select: { application: { select: { membershipId: true } }, scheduledAt: true, durationMinutes: true, companyAssignments: { select: { interviewerId: true } } },
   });
   for (const slot of data.slots) {
     const from = new Date(slot.startsAt).getTime();
     const to = from + data.durationMinutes * 60_000;
     const clash = booked.find((b) => b.scheduledAt.getTime() < to && b.scheduledAt.getTime() + b.durationMinutes * 60_000 > from
-      && (b.applicationId === slot.applicationId || b.companyAssignments.some((a) => slot.interviewerIds.includes(a.interviewerId))));
-    if (clash) throw conflict(clash.applicationId === slot.applicationId ? 'A candidate already has an interview at that time' : 'An interviewer is already booked at that time');
+      && (b.application.membershipId === memberOf.get(slot.applicationId) || b.companyAssignments.some((a) => slot.interviewerIds.includes(a.interviewerId))));
+    if (clash) throw conflict(clash.application.membershipId === memberOf.get(slot.applicationId) ? 'A candidate already has an interview at that time' : 'An interviewer is already booked at that time');
   }
   return drive;
 }
@@ -176,6 +178,7 @@ async function apply(planId: string, decidedById: string) {
     const stage = await tx.recruitmentStage.findUniqueOrThrow({ where: { id: plan.stageId } });
     const appIds = data.slots.map((s) => s.applicationId);
     await tx.interview.updateMany({ where: { applicationId: { in: appIds }, stageId: stage.id, status: 'SCHEDULED' }, data: { status: 'CANCELLED' } });
+    const zone = await orgZone(plan.organizationId);
     const users = await tx.driveApplication.findMany({ where: { id: { in: appIds } }, select: { id: true, membership: { select: { userId: true } } } });
     for (const s of data.slots) {
       const at = new Date(s.startsAt);
@@ -186,7 +189,7 @@ async function apply(planId: string, decidedById: string) {
         },
       });
       await notify(
-        { userIds: [users.find((u) => u.id === s.applicationId)!.membership.userId], organizationId: plan.organizationId, type: 'drive.interview_scheduled', title: `${stage.name} scheduled for ${drive.title}`, body: `${at.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST${data.mode === 'ONLINE' ? ' (online)' : data.location ? ` at ${data.location}` : ''}`, link: `/app/org/${plan.organizationId}/opportunities/${plan.driveId}` },
+        { userIds: [users.find((u) => u.id === s.applicationId)!.membership.userId], organizationId: plan.organizationId, type: 'drive.interview_scheduled', title: `${stage.name} scheduled for ${drive.title}`, body: `${formatInZone(at, zone)}${data.mode === 'ONLINE' ? ' (online)' : data.location ? ` at ${data.location}` : ''}`, link: `/app/org/${plan.organizationId}/opportunities/${plan.driveId}` },
         tx,
       );
     }

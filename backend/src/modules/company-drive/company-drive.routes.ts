@@ -111,8 +111,8 @@ companyDrivePortalRouter.post('/drives/:id/stages/:stageId/test/submit', validat
 }));
 
 const testParams = org.extend({ testId: cuidParam });
-companyDriveRouter.get('/company-drive/drives/:id/tests', requirePermission('placement.drive.read'), validate({ params: drive }), asyncHandler(async (req, res) => {
-  res.json(await tests.staffList(ctxOf(req), (req.params as P).id!));
+companyDriveRouter.get('/company-drive/drives/:id/tests', requirePermission('placement.drive.read'), validate({ params: drive, query: z.object({ q: z.string().trim().max(80).optional() }) }), asyncHandler(async (req, res) => {
+  res.json(await tests.staffList(ctxOf(req), (req.params as P).id!, req.query.q as string | undefined));
 }));
 companyDriveRouter.post('/company-drive/tests/:testId/decision', requirePermission('placement.drive.manage'), validate({ params: testParams, body: tests.decisionBody }), asyncHandler(async (req, res) => {
   res.json(await tests.decide(ctxOf(req), (req.params as P).testId!, req.body, req));

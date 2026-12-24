@@ -14,6 +14,7 @@ import { formatDateTime } from '@/lib/utils';
 import type { Member, Paged } from '@/types/api';
 import type { ImportResult, ImportSummary, ProfileResponse, StudentRow, TransitionResult } from '@/types/students';
 import { RequirePerm, useBatches, useDepartments } from '../organization/shared';
+import { readSheet } from './sheet';
 import { CompletenessBar, ProfileView, VerificationBadge } from './ProfileView';
 
 // ───────────────────────── Student: my profile ─────────────────────────
@@ -75,7 +76,7 @@ function StudentsList() {
         description="Student and alumni records within your access scope."
         actions={
           <Can perm="student.create">
-            <Button asChild variant="outline"><Link to={path('/students/import')}><LuFileSpreadsheet /> Import CSV</Link></Button>
+            <Button asChild variant="outline"><Link to={path('/students/import')}><LuFileSpreadsheet /> Import students</Link></Button>
           </Can>
         }
       />
@@ -368,10 +369,11 @@ function ImportStudents() {
 
   const readFile = async (f: File | undefined) => {
     if (!f) return;
-    if (f.size > 600_000) return toast.error('The file is too large (max ~600 KB, 1,000 rows)');
-    setCsv(await f.text());
-    setFileName(f.name);
-    setResult(null);
+    try {
+      setCsv(await readSheet(orgId, f));
+      setFileName(f.name);
+      setResult(null);
+    } catch (e) { toast.error(errorMessage(e)); }
   };
   const run = async (dryRun: boolean) => {
     setBusy(true);
@@ -398,15 +400,15 @@ function ImportStudents() {
 
   return (
     <>
-      <PageHeader title="Import students" eyebrow={<Link to={path('/students')} className="hover:underline">Students</Link>} description="Upload a CSV to invite students in bulk. Each row becomes an invitation; students create their own password when they accept." />
-      <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+      <PageHeader title="Import students" eyebrow={<Link to={path('/students')} className="hover:underline">Students</Link>} description="Upload an Excel or CSV sheet to invite students in bulk. Each row becomes an invitation; students create their own password when they accept." />
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[1fr_320px]">
         <Card>
           <CardHeader>
-            <CardTitle>1 · Choose a CSV file</CardTitle>
-            <CardDescription>Columns: <code>email</code> (required), <code>student_id</code>, <code>department</code> (code, e.g. CSE), <code>batch</code> (exact name). Up to 1,000 rows.</CardDescription>
+            <CardTitle>1 · Choose a file</CardTitle>
+            <CardDescription>Excel (.xlsx) or CSV. Columns: <code>email</code> (required), <code>student_id</code>, <code>department</code> (code, e.g. CSE), <code>batch</code> (exact name). Up to 1,000 rows.</CardDescription>
           </CardHeader>
           <CardContent className="space-y-4 pt-0">
-            <input ref={fileInput} type="file" accept=".csv,text/csv" className="hidden" onChange={(e) => readFile(e.target.files?.[0])} aria-label="Choose CSV file" />
+            <input ref={fileInput} type="file" accept=".xlsx,.csv,text/csv" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; void readFile(f); }} aria-label="Choose student sheet" />
             <div className="flex flex-wrap items-center gap-2">
               <Button variant="outline" onClick={() => fileInput.current?.click()}><LuUpload /> Choose file</Button>
               <Button variant="ghost" onClick={() => { const url = URL.createObjectURL(new Blob([SAMPLE], { type: 'text/csv' })); const a = document.createElement('a'); a.href = url; a.download = 'students-template.csv'; a.click(); URL.revokeObjectURL(url); }}>Download template</Button>

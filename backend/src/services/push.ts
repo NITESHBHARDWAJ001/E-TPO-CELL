@@ -25,6 +25,7 @@ export const CATEGORIES: Record<string, string> = {
   reminder: 'Reminders (interviews, deadlines, tasks)',
   announcement: 'Announcements',
   offer: 'Offers',
+  question: 'Questions to the placement office',
   task: 'Tasks and reviews',
   submission: 'Tasks and reviews',
   interview: 'Mock interviews',

@@ -12,6 +12,7 @@ export interface Me {
   createdAt: string;
   isPlatformAdmin: boolean;
   consentRequired: boolean;
+  twoFactor?: { on: boolean; recoveryCodesLeft: number };
   memberships: {
     id: string;
     status: MembershipStatus;

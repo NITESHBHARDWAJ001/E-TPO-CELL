@@ -50,7 +50,7 @@ export async function exportData(userId: string) {
   const memberships = await prisma.organizationMembership.findMany({ where: { userId }, include: { organization: { select: { name: true } }, roles: { select: { role: { select: { name: true } }, assignedAt: true, revokedAt: true } } } });
   const ids = memberships.map((m) => m.id);
   const where = { membershipId: { in: ids } };
-  const [profiles, applications, offers, attempts, interviews, tasks, enrollments, notifications, consents, requests, sessions] = await Promise.all([
+  const [profiles, applications, offers, attempts, interviews, tasks, enrollments, notifications, consents, requests, sessions, companyTests, alumni, experiences, offerReports, officeQuestions] = await Promise.all([
     prisma.studentProfile.findMany({ where: { userId }, include: { semesters: true, backlogs: true, skills: true, projects: true, experiences: true, certifications: true, achievements: true, resumes: { select: { version: true, createdAt: true, file: { select: { originalName: true, sizeBytes: true } } } } } }),
     prisma.driveApplication.findMany({ where, select: { status: true, createdAt: true, drive: { select: { title: true, company: { select: { name: true } } } } } }),
     prisma.offer.findMany({ where, select: { title: true, ctcLpa: true, status: true, createdAt: true, company: { select: { name: true } } } }),
@@ -62,8 +62,13 @@ export async function exportData(userId: string) {
     prisma.consentRecord.findMany({ where: { userId }, select: { document: true, version: true, acceptedAt: true, ipAddress: true } }),
     prisma.privacyRequest.findMany({ where: { userId } }),
     prisma.session.findMany({ where: { userId }, select: { createdAt: true, ipAddress: true, userAgent: true }, orderBy: { createdAt: 'desc' }, take: 100 }),
+    prisma.companyTestAttempt.findMany({ where: { application: where }, select: { status: true, startedAt: true, submittedAt: true, percent: true, captureConsentAt: true, test: { select: { title: true } }, answers: { select: { questionId: true, response: true } }, events: { select: { kind: true, at: true } } } }),
+    prisma.alumniProfile.findMany({ where: { userId }, include: { employments: true } }),
+    prisma.interviewExperience.findMany({ where, select: { role: true, year: true, rounds: true, outcome: true, difficulty: true, advice: true, anonymous: true, status: true, createdAt: true, company: { select: { name: true } } } }),
+    prisma.offerReport.findMany({ where, select: { companyName: true, title: true, kind: true, ctcLpa: true, stipendMonthly: true, location: true, joiningDate: true, bondMonths: true, bondAmount: true, bondDocuments: true, bondNote: true, status: true, reviewNote: true, createdAt: true } }),
+    prisma.officeQuestion.findMany({ where, select: { status: true, createdAt: true, drive: { select: { title: true } }, messages: { orderBy: { createdAt: 'asc' }, select: { body: true, fromOffice: true, createdAt: true } } } }),
   ]);
-  return { generatedAt: new Date().toISOString(), account: user, memberships, profiles, applications, offers, assessmentAttempts: attempts, mockInterviews: interviews, tasks, programmes: enrollments, notifications, consents, privacyRequests: requests, recentSignIns: sessions };
+  return { generatedAt: new Date().toISOString(), account: user, memberships, profiles, applications, offers, assessmentAttempts: attempts, companyTests, alumniProfiles: alumni, interviewExperiences: experiences, offerReports, officeQuestions, mockInterviews: interviews, tasks, programmes: enrollments, notifications, consents, privacyRequests: requests, recentSignIns: sessions };
 }
 
 /**
@@ -80,12 +85,20 @@ export async function eraseUser(adminUserId: string, requestId: string, req: Req
 
   const files = await prisma.fileAsset.findMany({ where: { ownerUserId: userId, purpose: { in: ['RESUME', 'SUBMISSION'] } }, select: { id: true } });
   const ids = (await prisma.organizationMembership.findMany({ where: { userId }, select: { id: true } })).map((m) => m.id);
+  // Letters sent in for checking. Letters of recorded offers stay with the college's placement record.
+  const letters = (await prisma.offerReport.findMany({ where: { membershipId: { in: ids }, letterFileId: { not: null } }, select: { letterFileId: true } })).map((r) => ({ id: r.letterFileId! }));
   const passwordHash = await hashPassword(randomToken(32));
   const now = new Date();
 
   await prisma.$transaction([
     prisma.studentProfile.deleteMany({ where: { userId } }),
     prisma.interviewSession.deleteMany({ where: { membershipId: { in: ids } } }),
+    prisma.alumniProfile.deleteMany({ where: { userId } }),
+    prisma.offerReport.deleteMany({ where: { membershipId: { in: ids } } }),
+    // An answer the office published is its own wording and names nobody, so only the conversation goes.
+    prisma.officeQuestion.deleteMany({ where: { membershipId: { in: ids }, publishedAt: null } }),
+    prisma.officeQuestionMessage.deleteMany({ where: { question: { membershipId: { in: ids } } } }),
+    prisma.interviewExperience.deleteMany({ where: { membershipId: { in: ids } } }),
     prisma.membershipRole.updateMany({ where: { membershipId: { in: ids }, revokedAt: null }, data: { revokedAt: now, revokeReason: 'account_erased' } }),
     prisma.organizationMembership.updateMany({ where: { userId }, data: { deletedAt: now } }),
     prisma.session.deleteMany({ where: { userId } }),
@@ -95,10 +108,10 @@ export async function eraseUser(adminUserId: string, requestId: string, req: Req
     prisma.notificationPreference.deleteMany({ where: { userId } }),
     prisma.announcementRecipient.deleteMany({ where: { userId } }),
     prisma.mailConnection.deleteMany({ where: { userId } }),
-    prisma.user.update({ where: { id: userId }, data: { email: `erased-${userId}@erased.invalid`, fullName: 'Erased user', phone: null, passwordHash, status: 'DISABLED', deletedAt: now } }),
+    prisma.user.update({ where: { id: userId }, data: { email: `erased-${userId}@erased.invalid`, fullName: 'Erased user', phone: null, passwordHash, totpSecretEnc: null, totpEnabledAt: null, recoveryCodes: [], status: 'DISABLED', deletedAt: now } }),
     prisma.privacyRequest.update({ where: { id: requestId }, data: { status: 'RESOLVED', resolvedAt: now, handledById: adminUserId, details: '[erased]', response: 'Your account and personal data have been erased.' } }),
   ]);
-  for (const f of files) await deleteStoredFile(f.id);
+  for (const f of [...files, ...letters]) await deleteStoredFile(f.id);
   await audit({ action: 'privacy.user_erased', entityType: 'User', entityId: userId, actorUserId: adminUserId, metadata: { files: files.length }, req });
   return { erased: true };
 }

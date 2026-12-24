@@ -54,7 +54,7 @@ export function CompanyConsolePage() {
                     <CardTitle className="flex flex-wrap items-center gap-2">{d.title} <DriveStatusBadge status={d.status} /> {d.granted && <Badge tone="teal">You can send updates</Badge>}</CardTitle>
                     <CardDescription>{d.candidates} shared · {d.selected} selected · {d.rejected} not selected{d.driveDate ? ` · drive on ${formatDate(d.driveDate)}` : ''}</CardDescription>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     {d.granted && ['PUBLISHED', 'CLOSED'].includes(d.status) && <Button size="sm" asChild><Link to={`/app/recruiter/${rid}/drives/${d.id}/shortlist`}>Shortlist</Link></Button>}
                     {d.granted && ['PUBLISHED', 'CLOSED'].includes(d.status) && <Button size="sm" variant="outline" asChild><Link to={`/app/recruiter/${rid}/drives/${d.id}/interviews`}>Interviews</Link></Button>}
                     {d.granted && ['PUBLISHED', 'CLOSED', 'COMPLETED'].includes(d.status) && <Button size="sm" variant="outline" asChild><Link to={`/app/recruiter/${rid}/drives/${d.id}/offers`}>Offers</Link></Button>}

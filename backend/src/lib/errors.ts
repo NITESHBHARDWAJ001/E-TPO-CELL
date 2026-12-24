@@ -16,6 +16,8 @@ export const unauthorized = (message = 'Authentication required') =>
   new AppError(401, 'UNAUTHORIZED', message);
 export const forbidden = (message = 'You do not have permission to perform this action') =>
   new AppError(403, 'FORBIDDEN', message);
+export const consentNeeded = () =>
+  new AppError(403, 'CONSENT_REQUIRED', 'Please accept the current terms and privacy notice to continue');
 export const notFound = (what = 'Resource') => new AppError(404, 'NOT_FOUND', `${what} not found`);
 export const conflict = (message: string, details?: unknown) =>
   new AppError(409, 'CONFLICT', message, details);

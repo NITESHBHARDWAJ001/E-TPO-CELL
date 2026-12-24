@@ -1,244 +1,144 @@
+/**
+ * The landing page is built around the thing every student knows: the notice board outside the placement cell.
+ * Every name, number and date on the pinned slips is a labelled sample, not a claim about real people or results.
+ */
 import { Link } from 'react-router-dom';
-import {
-  LuArrowRight, LuBadgeCheck, LuBriefcase, LuBuilding2, LuChartColumn, LuCompass, LuGraduationCap, LuKeyRound, LuListChecks,
-  LuMailCheck, LuMessagesSquare, LuRadar, LuShieldCheck, LuSparkles, LuTarget, LuUsers,
-} from 'react-icons/lu';
-import { Button } from '@/components/ui/button';
-import { HeroMockup, LifecycleDiagram, PillarsDiagram, TenancyDiagram } from '@/components/brand/illustrations';
+import { LuArrowRight } from 'react-icons/lu';
 
 export function HomePage() {
   return (
-    <>
-      {/* Hero */}
-      <section className="relative overflow-hidden border-b">
-        <div className="bg-grid absolute inset-0 [mask-image:radial-gradient(ellipse_at_70%_40%,black,transparent_70%)]" aria-hidden />
-        <div className="relative mx-auto grid max-w-6xl items-center gap-12 px-5 py-16 md:py-24 lg:grid-cols-[1.05fr_1fr]">
-          <div>
-            <div className="mb-5 inline-flex items-center gap-2 rounded-full border bg-card px-3 py-1 text-xs font-medium text-muted-foreground">
-              <span className="size-1.5 rounded-full bg-teal" /> Training & Placement Office platform for colleges
-            </div>
-            <h1 className="text-[2.6rem] font-extrabold leading-[1.05] text-primary sm:text-[3.4rem]">
-              Run placements.
-              <br />
-              Find employers.
-              <br />
-              <span className="text-teal">Grow careers.</span>
-            </h1>
-            <p className="mt-6 max-w-xl text-[17px] leading-relaxed text-muted-foreground">
-              E-TPO connects everything a placement office does — student records, recruiter relationships, drives, preparation programmes and alumni — so
-              every decision is made with the full picture of a student’s journey.
-            </p>
-            <div className="mt-8 flex flex-wrap gap-3">
-              <Button size="lg" asChild>
-                <Link to="/register-organization">
-                  Register your college <LuArrowRight />
-                </Link>
-              </Button>
-              <Button size="lg" variant="outline" asChild>
-                <Link to="/features">Explore the platform</Link>
-              </Button>
-            </div>
-            <p className="mt-4 text-[13px] text-muted-foreground">
-              Students and staff: <Link to="/register" className="font-medium text-primary hover:underline">create an account</Link> and join your institution.
-            </p>
-          </div>
-          <HeroMockup className="drop-shadow-sm" />
-        </div>
-      </section>
-
-      {/* Three pillars */}
-      <section className="mx-auto max-w-6xl px-5 py-20">
-        <div className="mx-auto max-w-2xl text-center">
-          <h2 className="text-3xl font-bold text-primary">Three pillars, one connected record</h2>
-          <p className="mt-3 text-muted-foreground">
-            Most colleges run placements across spreadsheets, inboxes and separate learning tools. E-TPO keeps them in one system so work in one area informs the others.
-          </p>
-        </div>
-        <PillarsDiagram className="mx-auto mt-10 max-w-3xl" />
-        <div className="mt-12 grid gap-5 md:grid-cols-3">
-          <Pillar
-            tag="Manage"
-            icon={<LuBuilding2 />}
-            title="Institutional placement operations"
-            points={[
-              'Departments, batches and verified student records',
-              'Placement drives with configurable eligibility rules',
-              'Recruitment stages, interviews, results and offers',
-              'Recruiter access limited to what each drive needs',
-            ]}
-          />
-          <Pillar
-            tag="Discover"
-            icon={<LuRadar />}
-            title="Employer intelligence & outreach"
-            accent
-            points={[
-              'Company database with sources and verification dates',
-              'Explainable recommendations from your students’ strengths',
-              'CRM pipeline with follow-ups and communication history',
-              'AI-drafted outreach, sent only after TPO approval',
-            ]}
-          />
-          <Pillar
-            tag="Develop"
-            icon={<LuGraduationCap />}
-            title="Skill development & readiness"
-            points={[
-              'Learning paths, courses, tasks and milestones',
-              'Hierarchical assignment from TPO head to mentors',
-              'Assessments and AI mock interviews for practice',
-              'Skill-gap analysis against real opportunities',
-            ]}
-          />
-        </div>
-      </section>
-
-      {/* Lifecycle */}
-      <section className="border-y bg-card">
-        <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-20 lg:grid-cols-2">
-          <div>
-            <h2 className="text-3xl font-bold text-primary">One account from first semester to alumni</h2>
-            <p className="mt-4 text-muted-foreground">
-              Students build a verified professional profile, prepare through college-run programmes and apply to drives. When they graduate, the same account becomes
-              an alumni profile — keeping their history intact and letting them mentor, refer and recruit the next batch.
-            </p>
-            <ul className="mt-6 space-y-3 text-sm">
-              {[
-                ['Profiles verified by the institution', LuBadgeCheck],
-                ['Students control what recruiters can see', LuShieldCheck],
-                ['Alumni connections mapped to companies', LuUsers],
-              ].map(([t, I]) => {
-                const Icon = I as typeof LuBadgeCheck;
-                return (
-                  <li key={t as string} className="flex items-center gap-3">
-                    <span className="flex size-7 items-center justify-center rounded-md bg-accent text-accent-foreground">
-                      <Icon className="size-4" />
-                    </span>
-                    {t as string}
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-          <LifecycleDiagram />
-        </div>
-      </section>
-
-      {/* Workflow */}
-      <section className="mx-auto max-w-6xl px-5 py-20">
-        <h2 className="text-3xl font-bold text-primary">How a placement season runs on E-TPO</h2>
-        <ol className="mt-10 grid gap-px overflow-hidden rounded-xl border bg-border md:grid-cols-4">
-          {[
-            { i: LuCompass, t: 'Discover', d: 'Shortlist companies that match your departments’ skills, with the reasons shown for every suggestion.' },
-            { i: LuMailCheck, t: 'Engage', d: 'Draft personalised outreach, approve it, and track replies and follow-ups in the company’s CRM record.' },
-            { i: LuListChecks, t: 'Run the drive', d: 'Publish the drive, generate the eligible list from your own rules and move candidates through stages.' },
-            { i: LuChartColumn, t: 'Learn', d: 'See offers versus unique students placed, department gaps and where preparation should focus next.' },
-          ].map((s, n) => (
-            <li key={s.t} className="bg-card p-6">
-              <div className="flex items-center gap-3">
-                <span className="font-display text-sm font-bold text-teal">0{n + 1}</span>
-                <s.i className="size-5 text-primary" />
-              </div>
-              <h3 className="mt-4 font-semibold">{s.t}</h3>
-              <p className="mt-2 text-sm text-muted-foreground">{s.d}</p>
-            </li>
-          ))}
-        </ol>
-      </section>
-
-      {/* By audience */}
-      <section className="border-y bg-muted/40">
-        <div className="mx-auto max-w-6xl px-5 py-20">
-          <h2 className="text-3xl font-bold text-primary">Built for everyone involved in placements</h2>
-          <div className="mt-10 grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
-            <Audience to="/for-colleges" icon={<LuBuilding2 />} title="Placement offices" text="Coordinate staff with precise, scoped roles and keep an auditable record of every action." />
-            <Audience to="/for-students" icon={<LuTarget />} title="Students" text="Know which opportunities fit, what’s missing and what to practise next." />
-            <Audience to="/for-recruiters" icon={<LuBriefcase />} title="Recruiters" text="Manage campus hiring with candidate data released specifically for your drive." />
-            <Audience to="/alumni-network" icon={<LuMessagesSquare />} title="Alumni" text="Stay connected, mentor juniors and open doors at your company — on your terms." />
-          </div>
-        </div>
-      </section>
-
-      {/* Security */}
-      <section className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-20 lg:grid-cols-[1fr_1.1fr]">
+    <div className="paper">
+      <section className="mx-auto grid max-w-6xl grid-cols-[minmax(0,1fr)] items-center gap-12 px-5 pb-16 pt-12 lg:grid-cols-[1fr_1.05fr] lg:pt-20">
         <div>
-          <h2 className="text-3xl font-bold text-primary">Each institution’s data stays its own</h2>
-          <p className="mt-4 text-muted-foreground">
-            Every college gets an isolated workspace. Access is granted through verified membership and fine-grained permissions — a coordinator for one department
-            sees that department, nothing more.
+          <p className="hand text-2xl text-[var(--pen)]">for college placement cells</p>
+          <h1 className="serif mt-2 text-[3.2rem] leading-[0.98] sm:text-[4.6rem]">
+            The shortlist
+            <br />
+            is <span className="marked">out.</span>
+          </h1>
+          <p className="mt-7 max-w-md text-lg leading-relaxed text-[var(--ink-soft)]">
+            And nobody has to push through a crowd to read it. E-TPO is where your placement office posts drives, works out who is eligible, runs the test and writes down who got the offer.
           </p>
-          <ul className="mt-6 grid gap-3 text-sm sm:grid-cols-2">
-            {[
-              [LuKeyRound, 'Custom roles with a permission matrix'],
-              [LuShieldCheck, 'Department and batch scoped access'],
-              [LuBadgeCheck, 'Membership verification before access'],
-              [LuSparkles, 'AI keys never leave the server'],
-            ].map(([I, t]) => {
-              const Icon = I as typeof LuKeyRound;
-              return (
-                <li key={t as string} className="flex items-start gap-2.5">
-                  <Icon className="mt-0.5 size-4 shrink-0 text-teal" />
-                  {t as string}
-                </li>
-              );
-            })}
-          </ul>
+          <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <Link to="/register-organization" className="ink-button">
+              Register your college <LuArrowRight className="size-4" />
+            </Link>
+            <Link to="/login" className="ink-link">I already have an account</Link>
+          </div>
+          <p className="mt-5 text-sm text-[var(--ink-soft)]">
+            Student? <Link to="/register" className="ink-link">Make your account</Link>, then ask your college to let you in.
+          </p>
         </div>
-        <TenancyDiagram />
+        <NoticeBoard />
       </section>
 
-      {/* CTA */}
-      <section className="px-5 pb-20">
-        <div className="mx-auto flex max-w-6xl flex-col items-start justify-between gap-6 rounded-2xl bg-primary px-8 py-12 text-primary-foreground md:flex-row md:items-center">
+      <section className="border-y-2 border-[var(--ink)] bg-[var(--sheet)]">
+        <div className="mx-auto max-w-4xl px-5 py-16 md:py-20">
+          <h2 className="serif text-4xl leading-tight sm:text-5xl">Messages a placement officer gets at 10 pm</h2>
+          <p className="mt-3 text-[var(--ink-soft)]">And where the answer lives, so it doesn’t have to be typed again.</p>
+          <ol className="mt-10">
+            {MESSAGES.map((m) => (
+              <li key={m.ask} className="grid gap-3 border-t border-dashed border-[var(--rule)] py-7 md:grid-cols-2 md:gap-10">
+                <p className="chat">{m.ask}</p>
+                <p className="leading-relaxed text-[var(--ink-soft)]">{m.answer}</p>
+              </li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-6xl px-5 py-16 md:py-24">
+        <h2 className="serif text-4xl sm:text-5xl">Four people, one record</h2>
+        <div className="mt-10 grid gap-x-8 gap-y-10 sm:grid-cols-2 lg:grid-cols-4">
+          {PEOPLE.map((p, i) => (
+            <Link key={p.to} to={p.to} className={`slip group block ${i % 2 ? 'rotate-1' : '-rotate-1'}`}>
+              <span className="pin" aria-hidden />
+              <h3 className="serif text-2xl">{p.who}</h3>
+              <p className="mt-2 text-[15px] leading-relaxed text-[var(--ink-soft)]">{p.line}</p>
+              <span className="ink-link mt-4 inline-block text-sm">{p.more}</span>
+            </Link>
+          ))}
+        </div>
+      </section>
+
+      <section className="border-t-2 border-[var(--ink)] bg-[var(--ink)] text-[var(--paper)]">
+        <div className="mx-auto grid max-w-6xl gap-10 px-5 py-16 md:py-20 lg:grid-cols-[1fr_1.3fr]">
           <div>
-            <h2 className="text-2xl font-bold text-white">Bring your placement office onto E-TPO</h2>
-            <p className="mt-2 max-w-xl text-sm text-white/75">
-              Submit your institution’s details. Our team verifies every college before its workspace is activated.
-            </p>
+            <h2 className="serif text-4xl leading-tight text-[var(--paper)] sm:text-5xl">Things we won’t pretend</h2>
+            <p className="hand mt-4 text-2xl text-[var(--marker)]">better you hear it now</p>
           </div>
-          <div className="flex gap-3">
-            <Button variant="accent" size="lg" asChild>
-              <Link to="/register-organization">Register your college</Link>
-            </Button>
-            <Button size="lg" variant="outline" className="border-white/25 bg-transparent text-white hover:bg-white/10" asChild>
-              <Link to="/contact">Talk to us</Link>
-            </Button>
+          <dl className="space-y-7">
+            {LIMITS.map((l) => (
+              <div key={l.t} className="border-l-4 border-[var(--marker)] pl-5">
+                <dt className="text-lg font-semibold">{l.t}</dt>
+                <dd className="mt-1 leading-relaxed opacity-75">{l.d}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+      </section>
+
+      <section className="mx-auto max-w-3xl px-5 py-16 md:py-24">
+        <div className="slip text-center">
+          <span className="pin" aria-hidden />
+          <p className="mono text-xs uppercase tracking-[0.2em] text-[var(--ink-soft)]">Notice</p>
+          <h2 className="serif mt-3 text-4xl">Put your placement cell on it</h2>
+          <p className="mx-auto mt-3 max-w-md text-[var(--ink-soft)]">Send us your college’s details. A person checks them before the workspace opens.</p>
+          <div className="mt-7 flex flex-wrap justify-center gap-x-6 gap-y-3">
+            <Link to="/register-organization" className="ink-button">Register your college</Link>
+            <Link to="/contact" className="ink-link self-center">Ask a question first</Link>
           </div>
         </div>
       </section>
-    </>
-  );
-}
-
-function Pillar({ tag, icon, title, points, accent }: { tag: string; icon: React.ReactNode; title: string; points: string[]; accent?: boolean }) {
-  return (
-    <div className="rounded-xl border bg-card p-6">
-      <div className="flex items-center gap-2">
-        <span className={`flex size-9 items-center justify-center rounded-lg [&_svg]:size-5 ${accent ? 'bg-accent text-accent-foreground' : 'bg-primary/8 text-primary'}`}>{icon}</span>
-        <span className="text-xs font-bold uppercase tracking-[0.14em] text-muted-foreground">{tag}</span>
-      </div>
-      <h3 className="mt-4 text-lg font-bold">{title}</h3>
-      <ul className="mt-4 space-y-2.5">
-        {points.map((p) => (
-          <li key={p} className="flex gap-2.5 text-sm text-muted-foreground">
-            <span className={`mt-2 size-1.5 shrink-0 rounded-full ${accent ? 'bg-teal' : 'bg-primary/50'}`} />
-            {p}
-          </li>
-        ))}
-      </ul>
     </div>
   );
 }
 
-function Audience({ to, icon, title, text }: { to: string; icon: React.ReactNode; title: string; text: string }) {
+const MESSAGES = [
+  { ask: '“Sir, I have one backlog. Am I eligible?”', answer: 'The office writes the criteria once. Each student sees whether they meet them and which one they miss.' },
+  { ask: '“Ma’am, is the list out? Is my name there?”', answer: 'Results are published to the student’s own page and they get a notification. Nobody else’s marks are on show.' },
+  { ask: '“The company wants the CSE students’ résumés by morning.”', answer: 'Release the candidates for that drive. The recruiter signs in and sees those students, with only the details you chose to share.' },
+  { ask: '“How many are placed this year? The principal is asking.”', answer: 'Open the placement figures. Offers and students placed are counted separately, so two offers for one person don’t become two people.' },
+];
+
+const PEOPLE = [
+  { to: '/for-colleges', who: 'The office', line: 'Drives, eligibility, rounds and offers, with each coordinator limited to their own department.', more: 'For colleges' },
+  { to: '/for-students', who: 'The student', line: 'One verified profile. What’s open, whether they qualify, what to practise before Thursday.', more: 'For students' },
+  { to: '/for-recruiters', who: 'The company', line: 'Sees the candidates released for its drive. Shortlists, tests and schedules where the college allows it.', more: 'For recruiters' },
+  { to: '/alumni-network', who: 'The senior who left', line: 'Keeps the same account. Can mentor or refer when they have time, and say no when they don’t.', more: 'For alumni' },
+];
+
+const LIMITS = [
+  { t: 'An online test can’t see the phone under the desk.', d: 'We record tab switches and copy attempts, and can take camera and screen snapshots with consent. For a test that must be clean, seat people in a lab.' },
+  { t: 'The AI doesn’t send anything by itself.', d: 'It drafts an email or a set of interview questions. A person reads it and decides.' },
+  { t: 'We have no placement percentage to show you.', d: 'Your figures come from your own drives. Until you run one, the page is empty, and that is what it should say.' },
+];
+
+const ROLLS = [['22CS014', 'Selected'], ['22CS027', 'Round 2'], ['22EC008', 'Round 2'], ['22ME041', 'On hold']] as const;
+
+function NoticeBoard() {
   return (
-    <Link to={to} className="group rounded-xl border bg-card p-5 transition-colors hover:border-primary/30">
-      <div className="text-primary [&_svg]:size-5">{icon}</div>
-      <h3 className="mt-4 font-semibold">{title}</h3>
-      <p className="mt-1.5 text-sm text-muted-foreground">{text}</p>
-      <span className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary">
-        Learn more <LuArrowRight className="size-3.5 transition-transform group-hover:translate-x-0.5" />
-      </span>
-    </Link>
+    <figure className="board" aria-label="Sample notice board: a drive notice, a shortlist and a reminder note">
+      <div className="slip -rotate-2 sm:w-[72%]">
+        <span className="pin" aria-hidden />
+        <p className="mono text-[11px] uppercase tracking-[0.18em] text-[var(--ink-soft)]">Placement cell · sample notice</p>
+        <p className="serif mt-2 text-2xl">Campus drive, Friday</p>
+        <p className="mt-1 text-sm text-[var(--ink-soft)]">Graduate Engineer Trainee. CGPA 6.5 and above, no active backlogs. Apply by Wednesday, 5 pm.</p>
+      </div>
+      <div className="slip mono ml-auto -mt-3 rotate-2 text-sm sm:w-[62%]">
+        <span className="pin" aria-hidden />
+        <p className="font-semibold uppercase tracking-wider">Shortlist</p>
+        <ul className="mt-2 space-y-1.5">
+          {ROLLS.map(([roll, state]) => (
+            <li key={roll} className="flex justify-between border-b border-dashed border-[var(--rule)] pb-1">
+              <span>{roll}</span>
+              <span className={state === 'Selected' ? 'marked font-semibold' : 'text-[var(--ink-soft)]'}>{state}</span>
+            </li>
+          ))}
+        </ul>
+        <span className="stamp" aria-hidden>Published</span>
+      </div>
+      <p className="sticky-note hand mt-6 -rotate-3 sm:-mt-6 text-2xl">bring your ID card + 2 copies of résumé!</p>
+    </figure>
   );
 }

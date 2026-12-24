@@ -92,3 +92,28 @@ A module is only ticked when its backend works end-to-end; UI-only work is never
 - [x] Phase 6: company offers with letter, office approval, reply tracking
 - [x] Phase 7: one company across many colleges (grouped drives, propose to several, copy a test)
 - [x] Phase 8: campus visit requests and shared calendar
+
+
+## Update, 22 December 2026: placement flow, preparation and alumni work
+
+Built, with backend tests passing (262 in 32 files) and frontend tests, type-check and build clean:
+seasons and frozen figures, one-job rule, offer reply dates, result correction, recheck, clash checks, drive-day queue, students to check on, exports, marks import, career path, application pause, resume builder, My plan, calendar file, offer proof link, interview experiences, alumni detail confirmation, two-step sign-in, error log, CI file, operations guide.
+
+Not checked yet:
+- Browser check done on 23 December 2026 (staff, student, alumni, platform; mostly at phone width). Not seen on screen: season close, marks upload with a real sheet, offer accept, the live queue card on a student phone, and interview clash messages. These have backend tests only.
+- Fixed 23 December 2026: the API refuses signed-in people who have not accepted the current terms (403 CONSENT_REQUIRED). Account and privacy routes stay open. To ask everyone again, change LEGAL_VERSION in backend/src/modules/privacy/consent.ts.
+- The restore steps in docs/OPERATIONS.md, the Docker changes and the CI workflow have not been run.
+
+Left out: email, WhatsApp and SMS (as asked), regional languages, SSO, S3 storage, virus scanning.
+
+## Update, 23 December 2026: bonds, off-campus offers, questions
+
+Built, with backend tests passing (271 in 33 files) and frontend tests, type-check and build clean:
+- **Bond details** on drives, company proposals and offers: length, penalty, original documents kept, note. "Not stated" and "No bond" are kept apart. A drive's bond carries over to its offers. A student has to confirm the exact terms before accepting, and what they agreed to is kept in the audit log. Staff can edit an offer's bond; the student is told.
+- **Off-campus offers reported by students** (My offers > Report an offer): details and letter go to staff with offer access over that student (Offers > Reported by students). Staff match or add the company, then it becomes a normal off-campus offer that the student accepts or declines. Nothing counts in any figure before that.
+- **Ask the placement office** (`/ask`): private conversation between a student and the staff who cover them. Staff can share a reworded answer with every student, on the Common questions tab and on the drive's page. The student is not named.
+
+Migration `20261223090000_bond_offer_reports_office_questions` has to be applied on every server (`npm run prisma:deploy`).
+
+Browser check: report, approve, accept with a bond, ask, answer and share were done on screen. Not seen on screen: sending a reported offer back, the bond fields in the recruiter portal and company console, and notifications of these kinds as browser pushes.
+Not built: attachments in questions, assigning a question to one staff member, reported offers from alumni.

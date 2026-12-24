@@ -28,7 +28,7 @@ export function TestEditorPage() {
   const qc = useQueryClient();
   const url = `/recruiter/${rid}/company-drive/drives/${driveId}/stages/${stageId}/test`;
   const key = ['recruiter', rid, 'company-drive', driveId, 'test', stageId];
-  const drive = useQuery({ queryKey: ['recruiter', rid, 'drive', driveId], queryFn: () => api.get<RecruiterDrive>(`/recruiter/${rid}/drives/${driveId}`) });
+  const drive = useQuery({ queryKey: ['recruiter', rid, 'drive', driveId, 'title'], queryFn: () => api.get<RecruiterDrive>(`/recruiter/${rid}/drives/${driveId}`, { pageSize: 1 }) });
   const q = useQuery({ queryKey: key, queryFn: () => api.get<{ test: CompanyTest | null; results: TestResult[] }>(url), retry: false, refetchOnWindowFocus: false });
   const [head, setHead] = useState(() => ({ title: '', instructions: '', level: 'BASIC' as 'BASIC' | 'STANDARD', durationMinutes: 30, opensAt: local(new Date()), closesAt: local(new Date(Date.now() + 86_400_000)) }));
   const [questions, setQuestions] = useState<Draft[]>([blank()]);
@@ -83,7 +83,7 @@ export function TestEditorPage() {
       {locked ? (
         <Card>
           <CardHeader><CardTitle>Results</CardTitle><CardDescription>Students have started, so the test can’t be changed. Flags are things the browser noticed; judge them yourself. Use “Shortlist” to record who goes forward.</CardDescription></CardHeader>
-          <Table>
+          <Table stack>
             <THead><TR><TH>Candidate</TH><TH>Status</TH><TH>Score</TH><TH>Flags</TH><TH>Photos</TH></TR></THead>
             <TBody>{results.map((r) => (
               <TR key={r.id}>

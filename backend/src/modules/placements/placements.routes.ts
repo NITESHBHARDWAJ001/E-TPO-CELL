@@ -7,7 +7,14 @@ import { ctxOf, requirePermission } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import * as drives from './drives.service.js';
 import * as apps from './applications.service.js';
+import * as reports from './offer-reports.service.js';
 import * as offers from './offers.service.js';
+import * as changes from './changes.service.js';
+import * as day from './drive-day.service.js';
+import * as exp from './exports.service.js';
+import * as risk from './at-risk.service.js';
+import { planner } from './planner.service.js';
+import * as seasons from './seasons.service.js';
 import * as s from './placements.schemas.js';
 
 export const placementsRouter = Router({ mergeParams: true });
@@ -21,14 +28,26 @@ const interview = drive.extend({ interviewId: cuidParam });
 const offer = org.extend({ id: cuidParam });
 type P = Record<string, string>;
 
+/** The original file name travels in a header, because the body is the file itself. */
+const uploadName = (req: express.Request) => {
+  try {
+    return req.header('x-file-name') ? decodeURIComponent(req.header('x-file-name')!) : undefined;
+  } catch {
+    return undefined;
+  }
+};
 const studentOnly = (req: express.Request) => {
   if (ctxOf(req).userType !== 'STUDENT_ALUMNI') throw forbidden();
+};
+
+const staffOnly = (req: express.Request) => {
+  if (ctxOf(req).userType !== 'ORGANIZATION_STAFF') throw forbidden();
 };
 
 // ───────── Organization-level ─────────
 
 placementsRouter.get('/placements/stats', requirePermission('placement.application.read'), validate({ query: s.statsQuery }), asyncHandler(async (req, res) => {
-  res.json(await drives.placementStats(ctxOf(req), (req.query as { batchId?: string }).batchId));
+  res.json(await drives.placementStats(ctxOf(req), req.query as { batchId?: string; seasonId?: string }));
 }));
 
 placementsRouter.get('/placements/policy', requirePermission('placement.drive.read', 'placement.policy.manage'), asyncHandler(async (req, res) => {
@@ -36,11 +55,61 @@ placementsRouter.get('/placements/policy', requirePermission('placement.drive.re
 }));
 
 placementsRouter.put('/placements/policy', requirePermission('placement.policy.manage'), validate({ body: s.policyBody }), asyncHandler(async (req, res) => {
-  res.json(await drives.setPolicy(ctxOf(req), req.body.rules, req));
+  res.json(await drives.setPolicy(ctxOf(req), req.body, req));
 }));
 
 placementsRouter.post('/placements/eligibility-preview', requirePermission('placement.drive.create', 'placement.drive.manage', 'placement.policy.manage'), validate({ body: s.eligibilityPreviewBody }), asyncHandler(async (req, res) => {
   res.json(await drives.eligibilityPreview(ctxOf(req), req.body));
+}));
+
+// ───────── Seasons ─────────
+
+placementsRouter.get('/placements/seasons', requirePermission('placement.application.read', 'analytics.view.department', 'analytics.view.organization'), asyncHandler(async (req, res) => {
+  res.json(await seasons.listSeasons(ctxOf(req)));
+}));
+
+placementsRouter.post('/placements/seasons', requirePermission('placement.policy.manage'), validate({ body: s.seasonBody }), asyncHandler(async (req, res) => {
+  res.status(201).json(await seasons.saveSeason(ctxOf(req), null, req.body, req));
+}));
+
+placementsRouter.put('/placements/seasons/:id', requirePermission('placement.policy.manage'), validate({ params: drive, body: s.seasonBody }), asyncHandler(async (req, res) => {
+  res.json(await seasons.saveSeason(ctxOf(req), req.params.id!, req.body, req));
+}));
+
+placementsRouter.post('/placements/seasons/:id/closed', requirePermission('placement.policy.manage'), validate({ params: drive, body: z.object({ closed: z.boolean() }) }), asyncHandler(async (req, res) => {
+  await seasons.setSeasonClosed(ctxOf(req), req.params.id!, req.body.closed, req);
+  res.status(204).end();
+}));
+
+placementsRouter.delete('/placements/seasons/:id', requirePermission('placement.policy.manage'), validate({ params: drive }), asyncHandler(async (req, res) => {
+  await seasons.deleteSeason(ctxOf(req), req.params.id!, req);
+  res.status(204).end();
+}));
+
+placementsRouter.get('/placements/report.xlsx', requirePermission('report.export'), requirePermission('placement.application.read'), validate({ query: exp.reportQuery }), asyncHandler(async (req, res) => {
+  await exp.seasonReport(ctxOf(req), (req.query as { seasonId?: string }).seasonId, req, res);
+}));
+
+// ───────── Students who may need help ─────────
+
+placementsRouter.get('/placements/at-risk', requirePermission('student.profile.read'), validate({ query: risk.atRiskQuery }), asyncHandler(async (req, res) => {
+  staffOnly(req);
+  res.json(await risk.atRisk(ctxOf(req), req.query as unknown as z.infer<typeof risk.atRiskQuery>));
+}));
+
+placementsRouter.post('/placements/at-risk/note', requirePermission('announcement.create'), validate({ body: risk.nudgeBody }), asyncHandler(async (req, res) => {
+  staffOnly(req);
+  res.json(await risk.nudge(ctxOf(req), req.body, req));
+}));
+
+placementsRouter.get('/my-plan', requirePermission('placement.drive.read'), asyncHandler(async (req, res) => {
+  studentOnly(req);
+  res.json(await planner(ctxOf(req)));
+}));
+
+placementsRouter.get('/my-calendar', requirePermission('placement.drive.read'), asyncHandler(async (req, res) => {
+  studentOnly(req);
+  res.json(await exp.myCalendar(ctxOf(req)));
 }));
 
 // ───────── Drives (staff) ─────────
@@ -99,6 +168,44 @@ placementsRouter.post('/drives/:id/stages/:stageId/results', requirePermission('
 placementsRouter.post('/drives/:id/stages/:stageId/publish', requirePermission('placement.result.publish'), validate({ params: stage }), asyncHandler(async (req, res) => {
   const p = req.params as P;
   res.json(await apps.publishResults(ctxOf(req), p.id!, p.stageId!, req));
+}));
+
+placementsRouter.post('/drives/:id/stages/:stageId/correct', requirePermission('placement.result.publish'), validate({ params: stage, body: s.correctionBody }), asyncHandler(async (req, res) => {
+  const p = req.params as P;
+  res.json(await changes.correctResult(ctxOf(req), p.id!, p.stageId!, req.body, req));
+}));
+
+placementsRouter.get('/drives/:id/applicants/export', requirePermission('placement.application.read'), validate({ params: drive, query: exp.applicantExportQuery }), asyncHandler(async (req, res) => {
+  await exp.exportApplicants(ctxOf(req), req.params.id!, req.query as unknown as z.infer<typeof exp.applicantExportQuery>, req, res);
+}));
+
+placementsRouter.get('/drives/:id/applicants/resumes.zip', requirePermission('placement.application.read'), validate({ params: drive, query: exp.resumeZipQuery }), asyncHandler(async (req, res) => {
+  await exp.exportResumes(ctxOf(req), req.params.id!, req.query as unknown as z.infer<typeof exp.resumeZipQuery>, req, res);
+}));
+
+placementsRouter.get('/drives/:id/recheck', requirePermission('placement.application.read'), validate({ params: drive }), asyncHandler(async (req, res) => {
+  res.json(await changes.recheckApplicants(ctxOf(req), req.params.id!));
+}));
+
+placementsRouter.post('/drives/:id/applications/remove', requirePermission('placement.drive.manage'), validate({ params: drive, body: s.bulkReasonBody }), asyncHandler(async (req, res) => {
+  res.json(await changes.removeApplicants(ctxOf(req), req.params.id!, req.body.applicationIds, req.body.reason, req));
+}));
+
+placementsRouter.post('/drives/:id/applications/:appId/reinstate', requirePermission('placement.drive.manage'), validate({ params: app, body: s.reasonBody }), asyncHandler(async (req, res) => {
+  const p = req.params as P;
+  await changes.reinstate(ctxOf(req), p.id!, p.appId!, req.body.reason, req);
+  res.status(204).end();
+}));
+
+placementsRouter.get('/drives/:id/stages/:stageId/day', requirePermission('placement.interview.manage', 'placement.drive.manage'), validate({ params: stage }), asyncHandler(async (req, res) => {
+  const p = req.params as P;
+  res.json(await day.board(ctxOf(req), p.id!, p.stageId!));
+}));
+
+placementsRouter.post('/drives/:id/stages/:stageId/day', requirePermission('placement.interview.manage', 'placement.drive.manage'), validate({ params: stage, body: day.moveBody }), asyncHandler(async (req, res) => {
+  const p = req.params as P;
+  await day.move(ctxOf(req), p.id!, p.stageId!, req.body);
+  res.status(204).end();
 }));
 
 placementsRouter.post('/drives/:id/release', requirePermission('recruiter.manage'), validate({ params: drive, body: s.releaseBody }), asyncHandler(async (req, res) => {
@@ -164,8 +271,7 @@ placementsRouter.post('/offers', requirePermission('placement.offer.manage'), va
 }));
 
 placementsRouter.patch('/offers/:id', requirePermission('placement.offer.manage'), validate({ params: offer, body: s.offerUpdateBody }), asyncHandler(async (req, res) => {
-  await offers.updateOffer(ctxOf(req), req.params.id!, req.body, req);
-  res.status(204).end();
+  res.json(await offers.updateOffer(ctxOf(req), req.params.id!, req.body, req));
 }));
 
 placementsRouter.put(
@@ -175,13 +281,7 @@ placementsRouter.put(
   validate({ params: offer }),
   asyncHandler(async (req, res) => {
     if (!Buffer.isBuffer(req.body)) throw badRequest('Send the PDF as the request body with Content-Type: application/pdf');
-    let name: string | undefined;
-    try {
-      name = req.header('x-file-name') ? decodeURIComponent(req.header('x-file-name')!) : undefined;
-    } catch {
-      name = undefined;
-    }
-    await offers.uploadOfferLetter(ctxOf(req), req.params.id!, req.body, name, req);
+    await offers.uploadOfferLetter(ctxOf(req), req.params.id!, req.body, uploadName(req), req);
     res.status(204).end();
   }),
 );
@@ -216,6 +316,46 @@ placementsRouter.post('/attendance', requirePermission('placement.application.ap
   res.json(await apps.markAttendanceByCode(ctxOf(req), req.body.code));
 }));
 
+// ───────── Off-campus offers students report ─────────
+
+placementsRouter.get('/offer-reports', requirePermission('placement.offer.manage'), validate({ query: reports.reportListQuery }), asyncHandler(async (req, res) => {
+  res.json(await reports.listReports(ctxOf(req), req.query as unknown as z.infer<typeof reports.reportListQuery>));
+}));
+
+placementsRouter.post('/offer-reports/:id/review', requirePermission('placement.offer.manage'), validate({ params: offer, body: reports.reportReviewBody }), asyncHandler(async (req, res) => {
+  res.json(await reports.reviewReport(ctxOf(req), req.params.id!, req.body, req));
+}));
+
+placementsRouter.get('/my-offer-reports', requirePermission('placement.application.apply'), asyncHandler(async (req, res) => {
+  res.json({ items: await reports.myReports(ctxOf(req)) });
+}));
+
+placementsRouter.post('/my-offer-reports', requirePermission('placement.application.apply'), validate({ body: reports.reportBody }), asyncHandler(async (req, res) => {
+  res.status(201).json(await reports.createReport(ctxOf(req), req.body, req));
+}));
+
+placementsRouter.put('/my-offer-reports/:id', requirePermission('placement.application.apply'), validate({ params: offer, body: reports.reportBody }), asyncHandler(async (req, res) => {
+  await reports.updateReport(ctxOf(req), req.params.id!, req.body, req);
+  res.status(204).end();
+}));
+
+placementsRouter.put(
+  '/my-offer-reports/:id/letter',
+  requirePermission('placement.application.apply'),
+  express.raw({ type: ['application/pdf', 'application/octet-stream'], limit: '10mb' }),
+  validate({ params: offer }),
+  asyncHandler(async (req, res) => {
+    if (!Buffer.isBuffer(req.body)) throw badRequest('Send the letter as a PDF');
+    await reports.uploadReportLetter(ctxOf(req), req.params.id!, req.body, uploadName(req), req);
+    res.status(204).end();
+  }),
+);
+
+placementsRouter.delete('/my-offer-reports/:id', requirePermission('placement.application.apply'), validate({ params: offer }), asyncHandler(async (req, res) => {
+  await reports.removeReport(ctxOf(req), req.params.id!, req);
+  res.status(204).end();
+}));
+
 placementsRouter.get('/my-offers', asyncHandler(async (req, res) => {
   studentOnly(req);
   res.json({ items: await offers.myOffers(ctxOf(req)) });
@@ -223,6 +363,15 @@ placementsRouter.get('/my-offers', asyncHandler(async (req, res) => {
 
 placementsRouter.post('/my-offers/:id/respond', validate({ params: offer, body: s.offerRespondBody }), asyncHandler(async (req, res) => {
   studentOnly(req);
-  await offers.respondToOffer(ctxOf(req), req.params.id!, req.body.decision, req);
-  res.status(204).end();
+  res.json(await offers.respondToOffer(ctxOf(req), req.params.id!, req.body.decision, req.body.bondKey, req));
+}));
+
+placementsRouter.post('/my-offers/:id/share', validate({ params: offer, body: z.object({ on: z.boolean() }) }), asyncHandler(async (req, res) => {
+  studentOnly(req);
+  res.json(await offers.shareOffer(ctxOf(req), req.params.id!, req.body.on, req));
+}));
+
+placementsRouter.get('/opportunities/:id/place', requirePermission('placement.drive.read'), validate({ params: drive }), asyncHandler(async (req, res) => {
+  studentOnly(req);
+  res.json(await day.myPlace(ctxOf(req), req.params.id!));
 }));

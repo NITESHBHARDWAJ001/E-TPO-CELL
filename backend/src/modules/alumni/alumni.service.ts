@@ -63,7 +63,46 @@ export async function updateMyAlumniProfile(ctx: OrgContext, body: z.infer<typeo
   const p = await prisma.alumniProfile.findUnique({ where: { membershipId: ctx.membershipId } });
   if (!p) throw notFound('Alumni profile');
   if (body.mentorshipTopics) body.mentorshipTopics = [...new Set(body.mentorshipTopics)];
-  return prisma.alumniProfile.update({ where: { id: p.id }, data: body });
+  // Saving is also saying "this is right".
+  return prisma.alumniProfile.update({ where: { id: p.id }, data: { ...body, confirmedAt: new Date() } });
+}
+
+export async function confirmMyDetails(ctx: OrgContext) {
+  requireAlumnus(ctx);
+  const done = await prisma.alumniProfile.updateMany({ where: { membershipId: ctx.membershipId }, data: { confirmedAt: new Date() } });
+  if (!done.count) throw notFound('Alumni profile');
+}
+
+const FRESH_DAYS = 180;
+const staleWhere = (organizationId: string): Prisma.AlumniProfileWhereInput => ({
+  organizationId, membership: { status: 'ACTIVE', deletedAt: null, roles: { some: { revokedAt: null, role: { key: 'ALUMNI' } } } },
+});
+
+/** How much of the graduate data can be trusted, by graduating year. Staff only. */
+export async function detailsHealth(ctx: OrgContext) {
+  if (ctx.userType !== 'ORGANIZATION_STAFF') throw forbidden();
+  const rows = await prisma.alumniProfile.findMany({ where: staleWhere(ctx.organizationId), select: { graduationYear: true, currentCompany: true, confirmedAt: true, openToMentor: true, openToReferrals: true } });
+  const since = Date.now() - FRESH_DAYS * 86_400_000;
+  const years = new Map<number | null, { year: number | null; total: number; confirmed: number; withCompany: number }>();
+  for (const r of rows) {
+    const y = years.get(r.graduationYear) ?? { year: r.graduationYear, total: 0, confirmed: 0, withCompany: 0 };
+    y.total++;
+    if (r.confirmedAt && r.confirmedAt.getTime() > since) y.confirmed++;
+    if (r.currentCompany) y.withCompany++;
+    years.set(r.graduationYear, y);
+  }
+  return { total: rows.length, confirmed: [...years.values()].reduce((n, y) => n + y.confirmed, 0), mentors: rows.filter((r) => r.openToMentor).length, referrers: rows.filter((r) => r.openToReferrals).length, freshDays: FRESH_DAYS, years: [...years.values()].sort((a, b) => (b.year ?? 0) - (a.year ?? 0)) };
+}
+
+/** In-app request to check their details, to those who have not done so lately and were not asked in the last 30 days. */
+export async function askToConfirm(ctx: OrgContext, graduationYear: number | null, req: Request) {
+  if (ctx.userType !== 'ORGANIZATION_STAFF') throw forbidden();
+  const rows = await prisma.alumniProfile.findMany({ where: { AND: [staleWhere(ctx.organizationId), graduationYear ? { graduationYear } : {}, { OR: [{ confirmedAt: null }, { confirmedAt: { lt: new Date(Date.now() - FRESH_DAYS * 86_400_000) } }] }] }, select: { userId: true } });
+  const asked = new Set((await prisma.notification.findMany({ where: { organizationId: ctx.organizationId, type: 'alumni.confirm', createdAt: { gte: new Date(Date.now() - 30 * 86_400_000) } }, select: { userId: true } })).map((n) => n.userId));
+  const to = rows.map((r) => r.userId).filter((u) => !asked.has(u));
+  await notify({ userIds: to, organizationId: ctx.organizationId, type: 'alumni.confirm', title: 'Are your work details still right?', body: 'One tap to confirm, or update them if you have moved.', link: `/app/org/${ctx.organizationId}/alumni/me` });
+  await audit({ action: 'alumni.confirmation_requested', entityType: 'AlumniProfile', organizationId: ctx.organizationId, metadata: { count: to.length, graduationYear }, req });
+  return { sent: to.length, recentlyAsked: rows.length - to.length };
 }
 
 export async function addEmployment(ctx: OrgContext, body: z.infer<typeof employmentBody>) {

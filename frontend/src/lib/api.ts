@@ -70,6 +70,18 @@ function buildUrl(path: string, query?: Query) {
   return url.pathname + url.search;
 }
 
+import { announceOffline, canSave, loadRead, saveRead } from './offline';
+
+/** Called when the server says the current terms have not been accepted, e.g. they changed while a tab was open. */
+let onTermsNeeded: (() => void) | null = null;
+export const onConsentRequired = (f: () => void) => { onTermsNeeded = f; };
+
+function failure(status: number, data: unknown) {
+  const e = (data as { error?: { code?: string; message?: string; details?: unknown } }).error;
+  if (e?.code === 'CONSENT_REQUIRED') onTermsNeeded?.();
+  return new ApiError(status, e?.code ?? 'ERROR', e?.message ?? `Request failed (${status})`, e?.details);
+}
+
 async function request<T>(method: string, path: string, body?: unknown, query?: Query, retried = false): Promise<T> {
   const headers: Record<string, string> = {};
   if (body !== undefined) headers['Content-Type'] = 'application/json';
@@ -77,12 +89,22 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   const csrf = readCookie('etpo_csrf');
   if (csrf && path.startsWith('/auth/')) headers['X-CSRF-Token'] = csrf;
 
-  const res = await fetch(buildUrl(path, query), {
-    method,
-    headers,
-    credentials: 'include',
-    body: body !== undefined ? JSON.stringify(body) : undefined,
-  });
+  const url = buildUrl(path, query);
+  const keep = method === 'GET' && canSave(path);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method,
+      headers,
+      credentials: 'include',
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    });
+  } catch (err) {
+    // No connection: a few read-only lists fall back to the last copy saved on this device.
+    const saved = keep ? await loadRead<T>(url) : null;
+    if (saved) { announceOffline(saved.at); return saved.data; }
+    throw err;
+  }
 
   if (res.status === 401 && !retried && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) {
     const refreshed = await refreshSession();
@@ -92,10 +114,8 @@ async function request<T>(method: string, path: string, body?: unknown, query?: 
   }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const e = (data as { error?: { code?: string; message?: string; details?: unknown } }).error;
-    throw new ApiError(res.status, e?.code ?? 'ERROR', e?.message ?? `Request failed (${res.status})`, e?.details);
-  }
+  if (!res.ok) throw failure(res.status, data);
+  if (keep) void saveRead(url, data);
   return data as T;
 }
 
@@ -109,11 +129,7 @@ async function rawFetch(path: string, init: RequestInit, retried = false): Promi
     accessToken = null;
     onSessionLost?.();
   }
-  if (!res.ok) {
-    const data = await res.json().catch(() => ({}));
-    const e = (data as { error?: { code?: string; message?: string; details?: unknown } }).error;
-    throw new ApiError(res.status, e?.code ?? 'ERROR', e?.message ?? `Request failed (${res.status})`, e?.details);
-  }
+  if (!res.ok) throw failure(res.status, await res.json().catch(() => ({})));
   return res;
 }
 

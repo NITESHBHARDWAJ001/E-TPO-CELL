@@ -5,6 +5,7 @@ import { createApp } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
 import { hashPassword } from '../src/lib/crypto.js';
 import { seedRbac } from '../prisma/seed.js';
+import { DOCUMENTS, LEGAL_VERSION } from '../src/modules/privacy/consent.js';
 import { emailProvider } from '../src/services/email/index.js';
 
 export const hasDb = Boolean(process.env.TEST_DATABASE_URL);
@@ -26,7 +27,7 @@ export const lastTokenFor = (email: string, path: string) => {
 
 export async function resetDb() {
   const tables = await prisma.$queryRaw<{ tablename: string }[]>`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename <> '_prisma_migrations'`;
+    SELECT tablename FROM pg_tables WHERE schemaname = current_schema() AND tablename <> '_prisma_migrations'`;
   if (tables.length) {
     await prisma.$executeRawUnsafe(`TRUNCATE ${tables.map((t) => `"${t.tablename}"`).join(', ')} RESTART IDENTITY CASCADE`);
   }
@@ -35,7 +36,7 @@ export async function resetDb() {
 }
 
 let seq = 0;
-export async function createUser(opts: { email?: string; fullName?: string; platformAdmin?: boolean; verified?: boolean } = {}) {
+export async function createUser(opts: { email?: string; fullName?: string; platformAdmin?: boolean; verified?: boolean; accepted?: boolean } = {}) {
   seq++;
   const user = await prisma.user.create({
     data: {
@@ -43,6 +44,7 @@ export async function createUser(opts: { email?: string; fullName?: string; plat
       fullName: opts.fullName ?? `Test User ${seq}`,
       passwordHash: await hashPassword(PASSWORD),
       emailVerifiedAt: opts.verified === false ? null : new Date(),
+      ...(opts.accepted !== false && { consents: { create: DOCUMENTS.map((document) => ({ document, version: LEGAL_VERSION })) } }),
     },
   });
   if (opts.platformAdmin) await prisma.platformAdmin.create({ data: { userId: user.id } });

@@ -59,14 +59,17 @@ function AlumniProfileInner() {
   const [dialog, setDialog] = useState<null | 'profile' | 'job'>(null);
   const [removing, setRemoving] = useState<string | null>(null);
   const refresh = () => qc.invalidateQueries({ queryKey: key });
+  const confirm = useMutation({ mutationFn: () => api.post(`/orgs/${orgId}/alumni/me/confirm`), onSuccess: () => { toast.success('Thanks for keeping it current'); refresh(); }, onError: (e) => toast.error(errorMessage(e)) });
   const del = useMutation({ mutationFn: (id: string) => api.delete(`/orgs/${orgId}/alumni/me/employments/${id}`), onSuccess: () => { setRemoving(null); refresh(); }, onError: (e) => toast.error(errorMessage(e)) });
   if (q.isLoading) return <Card><TableSkeleton rows={6} /></Card>;
   if (q.error || !q.data) return <Card><ErrorState error={q.error} onRetry={q.refetch} /></Card>;
   const p = q.data;
+  const stale = !p.confirmedAt || Date.now() - new Date(p.confirmedAt).getTime() > 180 * 86_400_000;
   return (
     <>
       <PageHeader title="My alumni profile" description="What students and staff see about you in the alumni network. Your email is shared only inside an accepted mentorship." actions={<Button variant="outline" asChild><Link to={path('/profile')}>Student record</Link></Button>} />
-      <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+      <Card className="mb-5"><CardContent className="flex flex-wrap items-center justify-between gap-3 py-4 text-sm"><div><div className="font-medium">{stale ? 'Is this still right?' : 'Your details are up to date'}</div><p className="text-muted-foreground">{p.confirmedAt ? `You last confirmed this on ${formatDate(p.confirmedAt)}.` : 'You haven’t confirmed this yet.'} Juniors and the college rely on it.</p></div><Button size="sm" variant={stale ? 'default' : 'outline'} loading={confirm.isPending} onClick={() => confirm.mutate()}>Yes, still right</Button></CardContent></Card>
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[1fr_320px]">
         <div className="space-y-5">
           <Card>
             <CardHeader className="flex flex-row items-start justify-between space-y-0">
@@ -134,8 +137,32 @@ export function AlumniDirectoryPage() {
   );
 }
 
+interface Health { total: number; confirmed: number; mentors: number; referrers: number; freshDays: number; years: { year: number | null; total: number; confirmed: number; withCompany: number }[] }
+
+/** How much of the alumni record can be trusted, and a nudge for those who have gone quiet. */
+function DetailsHealth({ canAsk }: { canAsk: boolean }) {
+  const { orgId } = useOrg();
+  const qc = useQueryClient();
+  const [asking, setAsking] = useState<number | 'all' | null>(null);
+  const q = useQuery({ queryKey: ['org', orgId, 'alumni-health'], queryFn: () => api.get<Health>(`/orgs/${orgId}/alumni/details-health`) });
+  const ask = useMutation({
+    mutationFn: () => api.post<{ sent: number; recentlyAsked: number }>(`/orgs/${orgId}/alumni/ask-to-confirm`, asking === 'all' ? {} : { graduationYear: asking }),
+    onSuccess: (r) => { toast.success(r.sent ? `Asked ${r.sent} graduate${r.sent === 1 ? '' : 's'}${r.recentlyAsked ? `. ${r.recentlyAsked} were asked recently and left alone.` : ''}` : 'Nobody to ask: everyone has confirmed or was asked recently'); setAsking(null); qc.invalidateQueries({ queryKey: ['org', orgId, 'alumni-health'] }); },
+    onError: (e) => toast.error(errorMessage(e)),
+  });
+  const h = q.data;
+  if (!h?.total) return null;
+  return (
+    <Card className="mb-5">
+      <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0"><div><CardTitle>How current are these details?</CardTitle><CardDescription>{h.confirmed} of {h.total} graduates confirmed theirs in the last {h.freshDays} days. {h.mentors} will mentor, {h.referrers} can refer.</CardDescription></div>{canAsk && h.confirmed < h.total && <Button size="sm" variant="outline" onClick={() => setAsking('all')}>Ask everyone else</Button>}</CardHeader>
+      <CardContent className="pt-0"><ul className="divide-y text-sm">{h.years.map((y) => <li key={y.year ?? 'none'} className="flex flex-wrap items-center justify-between gap-2 py-2"><span><span className="font-medium">{y.year ? `Class of ${y.year}` : 'Year not set'}</span><span className="block text-xs text-muted-foreground">{y.confirmed} of {y.total} confirmed, {y.withCompany} with a company on record</span></span>{canAsk && y.year && y.confirmed < y.total && <Button size="sm" variant="ghost" onClick={() => setAsking(y.year)}>Ask this class</Button>}</li>)}</ul></CardContent>
+      <ConfirmDialog open={asking !== null} onOpenChange={(o) => !o && setAsking(null)} title={asking === 'all' ? 'Ask everyone who hasn’t confirmed?' : `Ask the class of ${asking}?`} description="They get a notification in the app. Anyone asked recently is skipped." confirmLabel="Ask them" loading={ask.isPending} onConfirm={() => ask.mutate()} />
+    </Card>
+  );
+}
+
 function Directory() {
-  const { orgId, can } = useOrg();
+  const { orgId, can, me } = useOrg();
   const depts = useDepartments();
   const [params, setParams] = useSearchParams();
   const get = (k: string) => params.get(k) ?? '';
@@ -154,6 +181,7 @@ function Directory() {
   return (
     <>
       <PageHeader title="Alumni directory" description="Graduates who chose to be listed. Contact happens through mentorship requests and referrals, not by email." />
+      {me.userType === 'ORGANIZATION_STAFF' && <DetailsHealth canAsk={can('announcement.create')} />}
       <Card className="mb-5">
         <div className="grid gap-2 p-3 sm:grid-cols-2 lg:grid-cols-[1.6fr_1fr_1fr_auto_auto]">
           <SearchInput value={f.q} onChange={(v) => set('q', v)} placeholder="Name, company, title or industry" />
@@ -422,7 +450,7 @@ export function ReferralDetailPage() {
           </>
         }
       />
-      <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[1fr_320px]">
         <Card><CardContent><p className="whitespace-pre-line text-sm">{r.description}</p></CardContent></Card>
         <Card>
           <CardContent className="space-y-2 text-sm">

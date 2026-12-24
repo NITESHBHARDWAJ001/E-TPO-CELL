@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_ZONE, isZone } from '../../lib/time.js';
 import { emailSchema } from '../auth/auth.schemas.js';
 
 const domain = z
@@ -17,6 +18,8 @@ export const verificationPolicySchema = z.object({
 
 export const orgSettingsSchema = z.object({
   verification: verificationPolicySchema.default({}),
+  /** Used for every date the platform writes into a message. */
+  timeZone: z.string().max(60).refine(isZone, 'Unknown time zone').default(DEFAULT_ZONE),
 });
 export type OrgSettings = z.infer<typeof orgSettingsSchema>;
 

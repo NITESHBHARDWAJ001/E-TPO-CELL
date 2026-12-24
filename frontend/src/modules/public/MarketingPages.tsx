@@ -6,49 +6,56 @@ import {
   LuRadar, LuShieldCheck, LuTarget, LuUserCheck, LuUsers,
 } from 'react-icons/lu';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/primitives';
-import { LifecycleDiagram, PillarsDiagram, TenancyDiagram } from '@/components/brand/illustrations';
+import { TenancyDiagram } from '@/components/brand/illustrations';
 
-function PageHero({ eyebrow, title, intro, children }: { eyebrow: string; title: string; intro: string; children?: ReactNode }) {
+function PageHero({ eyebrow, title, intro, note, children }: { eyebrow: string; title: string; intro: string; note: string; children?: ReactNode }) {
   return (
-    <section className="relative overflow-hidden border-b">
-      <div className="bg-grid absolute inset-0 [mask-image:linear-gradient(to_bottom,black,transparent)]" aria-hidden />
-      <div className="relative mx-auto max-w-6xl px-5 py-16 md:py-20">
-        <div className="text-xs font-bold uppercase tracking-[0.16em] text-teal">{eyebrow}</div>
-        <h1 className="mt-3 max-w-3xl text-4xl font-extrabold leading-tight text-primary md:text-5xl">{title}</h1>
-        <p className="mt-5 max-w-2xl text-[17px] leading-relaxed text-muted-foreground">{intro}</p>
+    <section className="paper border-b-2 border-[var(--ink)]">
+      <div className="mx-auto max-w-6xl px-5 py-14 md:py-20">
+        <div className="grid grid-cols-[minmax(0,1fr)] items-center gap-10 md:grid-cols-[1.7fr_1fr]">
+          <div>
+            <p className="hand text-2xl text-[var(--pen)]">{eyebrow.toLowerCase()}</p>
+            <h1 className="serif mt-2 max-w-3xl text-4xl leading-[1.05] md:text-6xl">{title}</h1>
+            <p className="mt-5 max-w-2xl text-[17px] leading-relaxed text-[var(--ink-soft)]">{intro}</p>
+          </div>
+          <div className="board mx-auto w-full max-w-xs">
+            <div className="slip rotate-2">
+              <span className="pin" aria-hidden />
+              <p className="hand text-2xl leading-tight">{note}</p>
+            </div>
+          </div>
+        </div>
         {children}
       </div>
     </section>
   );
 }
 
-type Feature = { icon: ReactNode; title: string; text: string; status?: 'live' | 'building' };
+type Feature = { icon: ReactNode; title: string; text: string };
 
 function FeatureGrid({ items }: { items: Feature[] }) {
   return (
-    <div className="grid gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-2 lg:grid-cols-3">
+    <dl className="grid gap-x-12 md:grid-cols-2">
       {items.map((f) => (
-        <div key={f.title} className="bg-card p-6">
-          <div className="flex items-center justify-between">
-            <span className="text-primary [&_svg]:size-5">{f.icon}</span>
-            {f.status && <Badge tone={f.status === 'live' ? 'success' : 'neutral'}>{f.status === 'live' ? 'Available' : 'In development'}</Badge>}
+        <div key={f.title} className="flex gap-4 border-t border-border py-5">
+          <span className="mt-0.5 shrink-0 text-primary [&_svg]:size-5">{f.icon}</span>
+          <div>
+            <dt className="font-semibold">{f.title}</dt>
+            <dd className="mt-1 text-[15px] leading-relaxed text-muted-foreground">{f.text}</dd>
           </div>
-          <h3 className="mt-4 font-semibold">{f.title}</h3>
-          <p className="mt-1.5 text-sm text-muted-foreground">{f.text}</p>
         </div>
       ))}
-    </div>
+    </dl>
   );
 }
 
 function Section({ title, intro, children, muted }: { title: string; intro?: string; children: ReactNode; muted?: boolean }) {
   return (
-    <section className={muted ? 'border-y bg-muted/40' : undefined}>
-      <div className="mx-auto max-w-6xl px-5 py-16">
-        <h2 className="text-2xl font-bold text-primary">{title}</h2>
+    <section className={muted ? 'paper border-y border-[var(--rule)]' : undefined}>
+      <div className="mx-auto max-w-6xl px-5 py-14">
+        <h2 className="font-['Fraunces',Georgia,serif] text-3xl font-bold">{title}</h2>
         {intro && <p className="mt-2 max-w-2xl text-muted-foreground">{intro}</p>}
-        <div className="mt-8">{children}</div>
+        <div className="mt-6">{children}</div>
       </div>
     </section>
   );
@@ -77,44 +84,44 @@ export function FeaturesPage() {
     <>
       <PageHero
         eyebrow="Platform"
-        title="Every placement workflow, connected"
-        intro="E-TPO is organised around three pillars. Modules roll out progressively; each card shows whether it is available today or still being built."
+      note="what does it actually do?"
+        title="Everything the placement cell keeps in registers and spreadsheets"
+        intro="E-TPO is organised around three pillars. Some features need a connected service, such as AI, email or a code sandbox, which each deployment sets up."
       >
-        <PillarsDiagram className="mt-10 max-w-3xl" />
       </PageHero>
       <Section title="Foundation">
         <FeatureGrid
           items={[
-            { icon: <LuBuilding2 />, title: 'Multi-institution workspaces', text: 'Each college has an isolated workspace, activated only after platform verification.', status: 'live' },
-            { icon: <LuKeyRound />, title: 'Roles & permission matrix', text: 'Use built-in role templates or design your own; give one person several roles at once.', status: 'live' },
-            { icon: <LuFilter />, title: 'Scoped access', text: 'Limit any role to departments or batches. Coordinators see exactly their students.', status: 'live' },
-            { icon: <LuUserCheck />, title: 'Membership verification', text: 'Invitations, college email domains or admin approval — configured per institution.', status: 'live' },
-            { icon: <LuClipboardList />, title: 'Audit trail', text: 'Role changes, approvals and settings updates are recorded with who, when and what.', status: 'live' },
-            { icon: <LuLayers />, title: 'Academic structure', text: 'Departments, batches and academic sessions that every other module builds on.', status: 'live' },
+            { icon: <LuBuilding2 />, title: 'Multi-institution workspaces', text: 'Each college has an isolated workspace, activated only after platform verification.' },
+            { icon: <LuKeyRound />, title: 'Roles & permission matrix', text: 'Use built-in role templates or design your own; give one person several roles at once.' },
+            { icon: <LuFilter />, title: 'Scoped access', text: 'Limit any role to departments or batches. Coordinators see exactly their students.' },
+            { icon: <LuUserCheck />, title: 'Membership verification', text: 'Invitations, college email domains or admin approval — configured per institution.' },
+            { icon: <LuClipboardList />, title: 'Audit trail', text: 'Role changes, approvals and settings updates are recorded with who, when and what.' },
+            { icon: <LuLayers />, title: 'Academic structure', text: 'Departments, batches and academic sessions that every other module builds on.' },
           ]}
         />
       </Section>
       <Section title="Manage" muted>
         <FeatureGrid
           items={[
-            { icon: <LuGraduationCap />, title: 'Student professional profiles', text: 'Academics, skills, projects, internships and resumes with completeness and verification.', status: 'building' },
-            { icon: <LuBriefcase />, title: 'Placement drives', text: 'Eligibility rules you define, eligible lists generated automatically, custom recruitment stages.', status: 'building' },
-            { icon: <LuCalendarCheck />, title: 'Interviews & attendance', text: 'Panels, schedules, feedback and QR attendance for each round.', status: 'building' },
-            { icon: <LuBadgeCheck />, title: 'Offers & outcomes', text: 'Multiple offers per student, with total offers and unique students placed tracked separately.', status: 'building' },
-            { icon: <LuHandshake />, title: 'Recruiter portal', text: 'Recruiters see only candidate data released for their drive.', status: 'building' },
-            { icon: <LuUsers />, title: 'Alumni network', text: 'Graduates keep their account and can mentor, refer and recruit.', status: 'building' },
+            { icon: <LuGraduationCap />, title: 'Student professional profiles', text: 'Academics, skills, projects, internships and resumes with completeness and verification.' },
+            { icon: <LuBriefcase />, title: 'Placement drives', text: 'Eligibility rules you define, eligible lists generated automatically, custom recruitment stages.' },
+            { icon: <LuCalendarCheck />, title: 'Interviews & attendance', text: 'Panels, schedules, feedback and QR attendance for each round.' },
+            { icon: <LuBadgeCheck />, title: 'Offers & outcomes', text: 'Multiple offers per student, with total offers and unique students placed tracked separately.' },
+            { icon: <LuHandshake />, title: 'Recruiter portal', text: 'Recruiters see only candidate data released for their drive.' },
+            { icon: <LuUsers />, title: 'Alumni network', text: 'Graduates keep their account and can mentor, refer and recruit.' },
           ]}
         />
       </Section>
       <Section title="Discover & Develop">
         <FeatureGrid
           items={[
-            { icon: <LuRadar />, title: 'Company discovery', text: 'Companies from official career pages, approved feeds and alumni connections — with sources kept.', status: 'building' },
-            { icon: <LuMail />, title: 'Employer CRM & outreach', text: 'Pipeline stages, follow-ups and AI-drafted emails that require TPO approval to send.', status: 'building' },
-            { icon: <LuTarget />, title: 'Learning programmes', text: 'Paths, courses, tasks and milestones assigned down a delegation chain.', status: 'building' },
-            { icon: <LuFileText />, title: 'Assessments', text: 'Question banks, timed tests and coding questions run in an external sandbox.', status: 'building' },
-            { icon: <LuBot />, title: 'AI mock interviews', text: 'Technical, HR and role-specific practice with structured feedback.', status: 'building' },
-            { icon: <LuChartColumn />, title: 'Analytics & reports', text: 'Department and batch views with CSV and PDF exports.', status: 'building' },
+            { icon: <LuRadar />, title: 'Company discovery', text: 'Companies from official career pages, approved feeds and alumni connections — with sources kept.' },
+            { icon: <LuMail />, title: 'Employer CRM & outreach', text: 'Pipeline stages, follow-ups and AI-drafted emails that require TPO approval to send.' },
+            { icon: <LuTarget />, title: 'Learning programmes', text: 'Paths, courses, tasks and milestones assigned down a delegation chain.' },
+            { icon: <LuFileText />, title: 'Assessments', text: 'Question banks, timed tests and coding questions run in an external sandbox.' },
+            { icon: <LuBot />, title: 'AI mock interviews', text: 'Technical, HR and role-specific practice with structured feedback.' },
+            { icon: <LuChartColumn />, title: 'Analytics & reports', text: 'Department and batch views with CSV and PDF exports.' },
           ]}
         />
       </Section>
@@ -123,10 +130,10 @@ export function FeaturesPage() {
   );
 }
 
-function AudiencePage({ eyebrow, title, intro, sections, cta }: { eyebrow: string; title: string; intro: string; sections: { title: string; items: Feature[] }[]; cta: { title: string; text: string; to: string; label: string } }) {
+function AudiencePage({ note, eyebrow, title, intro, sections, cta }: { note: string; eyebrow: string; title: string; intro: string; sections: { title: string; items: Feature[] }[]; cta: { title: string; text: string; to: string; label: string } }) {
   return (
     <>
-      <PageHero eyebrow={eyebrow} title={title} intro={intro} />
+      <PageHero note={note} eyebrow={eyebrow} title={title} intro={intro} />
       {sections.map((s, i) => (
         <Section key={s.title} title={s.title} muted={i % 2 === 1}>
           <FeatureGrid items={s.items} />
@@ -139,8 +146,9 @@ function AudiencePage({ eyebrow, title, intro, sections, cta }: { eyebrow: strin
 
 export const CollegesPage = () => (
   <AudiencePage
+    note="“can my coordinator see only CSE?”"
     eyebrow="For colleges"
-    title="A placement office that works as one team"
+    title="One office, many hats, no shared password"
     intro="Give every staff member the exact access their job needs, see the whole recruitment pipeline in one place, and keep an auditable record of decisions."
     sections={[
       {
@@ -166,8 +174,9 @@ export const CollegesPage = () => (
 
 export const StudentsPage = () => (
   <AudiencePage
+    note="“am I eligible?”"
     eyebrow="For students"
-    title="Know where you stand and what to do next"
+    title="Find out before the deadline, not after"
     intro="Build a verified profile once, see which opportunities fit you and why, and practise with the programmes your college assigns."
     sections={[
       {
@@ -193,8 +202,9 @@ export const StudentsPage = () => (
 
 export const RecruitersPage = () => (
   <AudiencePage
+    note="“where are my shortlisted students?”"
     eyebrow="For recruiters"
-    title="Campus hiring with clear, consented data"
+    title="Hire from campus without chasing an Excel file"
     intro="Work with placement offices through a dedicated portal. Recruiter access is invited or verified by each college and limited to the drives you run."
     sections={[
       {
@@ -202,7 +212,15 @@ export const RecruitersPage = () => (
         items: [
           { icon: <LuBriefcase />, title: 'Post roles and requirements', text: 'Share job descriptions, eligibility and stages with the placement office.' },
           { icon: <LuUsers />, title: 'Review applicants', text: 'See the candidates the placement office releases for your drive, with the details it shares.' },
-          { icon: <LuCalendarCheck />, title: 'Record and follow up', text: 'Record round outcomes and interview feedback, and see the offers made. The placement office schedules interviews.' },
+          { icon: <LuCalendarCheck />, title: 'Record and follow up', text: 'Record round outcomes and interview feedback, and see the offers made.' },
+        ],
+      },
+      {
+        title: 'Where a college turns on company-run drives',
+        items: [
+          { icon: <LuFilter />, title: 'Shortlist and test', text: 'Filter released candidates and set online tests, approved by the placement office before students see them.' },
+          { icon: <LuCalendarCheck />, title: 'Interviews and visits', text: 'Plan interview panels and request campus visit dates.' },
+          { icon: <LuBadgeCheck />, title: 'Propose offers', text: 'Send offers with a letter for the placement office to review and record.' },
         ],
       },
     ]}
@@ -214,10 +232,10 @@ export const AlumniPage = () => (
   <>
     <PageHero
       eyebrow="Alumni network"
-      title="Graduation is not the end of the record"
+      note="“can I still help, even if I’m busy?”"
+      title="Your seniors didn’t disappear. They graduated."
       intro="Students become alumni on the same account. Their history stays intact, and they decide how — and whether — to stay involved."
     >
-      <LifecycleDiagram className="mt-10 max-w-3xl" />
     </PageHero>
     <Section title="Ways alumni help">
       <FeatureGrid
@@ -236,7 +254,8 @@ export const AIPage = () => (
   <>
     <PageHero
       eyebrow="AI & automation"
-      title="AI that drafts and explains — people decide"
+      note="who presses send?"
+      title="It writes the first draft. You do the deciding."
       intro="E-TPO uses AI to save time on research, drafting and practice. Every recommendation shows its reasons, every email waits for approval, and every evaluation is labelled as practice feedback."
     />
     <Section title="Where AI helps">
@@ -276,7 +295,8 @@ export const AboutPage = () => (
   <>
     <PageHero
       eyebrow="About"
-      title="Software for the people who get students hired"
+      note="why another portal?"
+      title="Built for the room with the long queue outside"
       intro="Placement officers juggle employers, students, faculty and data that lives in a dozen places. E-TPO is built to give them one trustworthy system — and to give students a clearer path from classroom to career."
     />
     <Section title="What we believe">
@@ -307,12 +327,12 @@ const faqs: [string, string][] = [
   ['What happens when a student graduates?', 'Their account transitions to an alumni profile. Their history is preserved, and they choose how to participate in mentorship and referrals.'],
   ['Does E-TPO scrape LinkedIn?', 'No. Company discovery uses permitted sources such as official career pages, approved job feeds and verified alumni connections. LinkedIn links and message drafts are provided for manual use only.'],
   ['Are AI interview scores used for hiring?', 'No. AI evaluations are practice feedback for students and faculty. They are not hiring decisions.'],
-  ['Which modules are available today?', 'The platform foundation — organizations, verification, roles, scoped permissions and academic structure — is available now. Other modules are being released progressively; the Platform page marks each one.'],
+  ['What needs extra setup?', 'AI features, sending email through Gmail and running coding questions each rely on an external service that has to be configured. Company-run drives are switched off until a college turns them on.'],
 ];
 
 export const FaqPage = () => (
   <>
-    <PageHero eyebrow="FAQ" title="Questions colleges ask us" intro="If your question isn’t answered here, contact us and we’ll get back to you." />
+    <PageHero note="“sir, one doubt…”" eyebrow="FAQ" title="Questions worth asking first" intro="If your question isn’t answered here, contact us and we’ll get back to you." />
     <section className="mx-auto max-w-3xl px-5 py-14">
       <div className="divide-y rounded-xl border bg-card">
         {faqs.map(([q, a]) => (

@@ -61,9 +61,9 @@ describe.skipIf(!hasDb)('analytics', () => {
     expect(dept.CSE).toMatchObject({ students: 3, placed: 2, offers: 3 });
     expect(dept.ME).toMatchObject({ students: 2, placed: 1, offers: 1 });
     expect(r.body.readiness.topSkills[0]).toEqual({ name: 'python', students: 2 });
-    expect(r.body.placement.byBatch).toEqual([{ name: 'Batch 2026', students: 5, placed: 3, offers: 4, rate: 60 }]);
+    expect(r.body.placement.byBatch).toEqual([{ name: 'Batch 2026', students: 5, placed: 3, offers: 4, rate: 60 }].map((x) => expect.objectContaining(x)));
     expect(r.body.employers).toBeTruthy();
-    expect(r.body.placement.ctcBands.reduce((t: number, x: { offers: number }) => t + x.offers, 0)).toBe(4);
+    expect(r.body.placement.ctcBands.reduce((t: number, x: { offers: number }) => t + x.offers, 0)).toBe(3); // placed students, one pay figure each
   });
 
   it('department view only counts students in scope and hides organisation-wide employer data', async () => {
@@ -96,7 +96,7 @@ describe.skipIf(!hasDb)('analytics', () => {
     expect(r.text).toContain(`"'=HYPERLINK(""http://evil.test"")"`);
     expect(r.text).not.toMatch(/(^|,)=HYPERLINK/m);
     const dept = await api().get(`${base()}/analytics/export`).query({ format: 'csv', table: 'departments' }).set(bearer(hodCse));
-    expect(dept.text).toContain('CSE,3,2,3');
+    expect(dept.text).toContain('CSE,3,3,2,3');
     expect(dept.text).not.toContain('ME,');
     expect((await api().get(`${base()}/analytics/export`).query({ format: 'csv', table: 'nope' }).set(bearer(admin))).status).toBe(404);
     const log = await prisma.auditLog.findFirstOrThrow({ where: { action: 'analytics.exported' }, orderBy: { createdAt: 'asc' } });

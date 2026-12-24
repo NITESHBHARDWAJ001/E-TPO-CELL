@@ -15,6 +15,7 @@ import { Field, Input, Select, Textarea } from '@/components/ui/form-controls';
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle, Table, TBody, TD, TH, THead, TR } from '@/components/ui/primitives';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/overlays';
 import { EmptyState, ErrorState, KeyValue, PageHeader, StatCard, TableSkeleton } from '@/components/shared';
+import { BondInputs, bondProblem, emptyBond, toBond } from '@/modules/placements/Bond';
 import { api, ApiError, errorMessage, files } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { formatDate, formatDateTime, humanize } from '@/lib/utils';
@@ -183,6 +184,7 @@ export function RecruiterProposeDrivePage() {
   const qc = useQueryClient();
   const ov = useOverview(rid);
   const [f, setF] = useState({ title: '', description: '', employmentType: 'FULL_TIME' as EmploymentType, locations: '', ctcMinLpa: '', ctcMaxLpa: '', stipendMonthly: '', compensationNote: '', requiredSkills: '', openings: '', applicationDeadline: '', driveDate: '' });
+  const [bond, setBond] = useState(emptyBond);
   const [rules, setRules] = useState<EligibilityRule[]>([]);
   const [extra, setExtra] = useState<string[]>([]);
   const [stages, setStages] = useState<{ name: string; kind: StageKind }[]>([{ name: 'Online assessment', kind: 'ASSESSMENT' }, { name: 'Technical interview', kind: 'TECHNICAL_INTERVIEW' }, { name: 'HR interview', kind: 'HR_INTERVIEW' }]);
@@ -196,6 +198,8 @@ export function RecruiterProposeDrivePage() {
     if (f.title.trim().length < 2) errs.title = 'Required';
     if (f.description.trim().length < 20) errs.description = 'At least 20 characters';
     if (!stages.length || stages.some((s) => s.name.trim().length < 2)) errs.stages = 'Every round needs a name';
+    const bondError = bondProblem(bond);
+    if (bondError) errs.bond = bondError;
     if (rules.some((r) => ruleProblem(r))) errs.rules = 'Complete or remove the highlighted criteria';
     setErrors(errs);
     if (Object.keys(errs).length) return;
@@ -203,7 +207,7 @@ export function RecruiterProposeDrivePage() {
     try {
       const drive = {
         title: f.title.trim(), description: f.description.trim(), employmentType: f.employmentType, locations: f.locations.split(',').map((x) => x.trim()).filter(Boolean),
-        ctcMinLpa: n(f.ctcMinLpa), ctcMaxLpa: n(f.ctcMaxLpa), stipendMonthly: n(f.stipendMonthly), compensationNote: f.compensationNote.trim() || null,
+        ctcMinLpa: n(f.ctcMinLpa), ctcMaxLpa: n(f.ctcMaxLpa), stipendMonthly: n(f.stipendMonthly), compensationNote: f.compensationNote.trim() || null, ...toBond(bond),
         requiredSkills: f.requiredSkills.split(',').map((x) => x.trim()).filter(Boolean), openings: n(f.openings),
         applicationDeadline: f.applicationDeadline ? new Date(f.applicationDeadline).toISOString() : null, driveDate: f.driveDate ? new Date(f.driveDate).toISOString() : null,
         eligibilityRules: rules, stages: stages.map((s) => ({ name: s.name.trim(), kind: s.kind })),
@@ -242,6 +246,7 @@ export function RecruiterProposeDrivePage() {
             <Field label="CTC up to (LPA)" htmlFor="r-max" error={errors.ctcMaxLpa}><Input id="r-max" type="number" step="0.1" min={0} value={f.ctcMaxLpa} onChange={(e) => set('ctcMaxLpa', e.target.value)} /></Field>
             <Field label="Monthly stipend (₹)" htmlFor="r-stip"><Input id="r-stip" type="number" min={0} value={f.stipendMonthly} onChange={(e) => set('stipendMonthly', e.target.value)} /></Field>
             <Field label="Compensation note" htmlFor="r-cn"><Input id="r-cn" value={f.compensationNote} onChange={(e) => set('compensationNote', e.target.value)} /></Field>
+            <BondInputs id="r" value={bond} onChange={setBond} error={errors.bond} />
             <Field label="Skills" htmlFor="r-sk" hint="Comma separated" className="sm:col-span-2"><Input id="r-sk" value={f.requiredSkills} onChange={(e) => set('requiredSkills', e.target.value)} /></Field>
             <Field label="Preferred application deadline" htmlFor="r-dl"><Input id="r-dl" type="datetime-local" value={f.applicationDeadline} onChange={(e) => set('applicationDeadline', e.target.value)} /></Field>
             <Field label="Preferred drive date" htmlFor="r-dd"><Input id="r-dd" type="datetime-local" value={f.driveDate} onChange={(e) => set('driveDate', e.target.value)} /></Field>
@@ -279,8 +284,12 @@ export function RecruiterDrivePage() {
   const { rid = '', driveId = '' } = useParams();
   const qc = useQueryClient();
   const key = ['recruiter', rid, 'drive', driveId];
-  const q = useQuery({ queryKey: key, queryFn: () => api.get<RecruiterDrive>(`/recruiter/${rid}/drives/${driveId}`) });
   const [stageId, setStageId] = useState('');
+  const [page, setPage] = useState(1);
+  const [search, setSearch] = useState('');
+  const [term, setTerm] = useState('');
+  const PAGE = 50;
+  const q = useQuery({ queryKey: [...key, stageId, page, term], queryFn: () => api.get<RecruiterDrive>(`/recruiter/${rid}/drives/${driveId}`, { page, pageSize: PAGE, stageId: stageId || undefined, q: term || undefined }), placeholderData: (prev) => prev });
   const [draft, setDraft] = useState<Record<string, Outcome>>({});
   const [feedbackFor, setFeedbackFor] = useState<{ candidate: RecruiterCandidate; interviewId: string } | null>(null);
   const save = useMutation({
@@ -293,13 +302,15 @@ export function RecruiterDrivePage() {
     onSuccess: () => { toast.success('Feedback saved'); setFeedbackFor(null); qc.invalidateQueries({ queryKey: key }); },
     onError: (e) => toast.error(errorMessage(e)),
   });
-  useEffect(() => setDraft({}), [stageId]);
+  useEffect(() => setDraft({}), [stageId, page]);
+  useEffect(() => setPage(1), [stageId, term]);
   if (q.isLoading) return <Card><TableSkeleton rows={8} /></Card>;
   if (q.error || !q.data) return <Card><ErrorState error={q.error} onRetry={q.refetch} /></Card>;
   const d = q.data;
   const live = ['PUBLISHED', 'CLOSED'].includes(d.status);
   const stage = d.stages.find((s) => s.id === stageId);
-  const candidates = stageId ? d.candidates.filter((c) => c.currentStageId === stageId && ['APPLIED', 'IN_PROCESS'].includes(c.status)) : d.candidates;
+  const candidates = d.candidates;
+  const pages = Math.max(1, Math.ceil(d.total / PAGE));
   const shared = RELEASABLE.filter((r) => d.releasedFields.includes(r.value)).map((r) => r.label);
   return (
     <>
@@ -309,12 +320,13 @@ export function RecruiterDrivePage() {
         <Card>
           <div className="flex flex-wrap items-center gap-2 border-b p-3">
             <Select className="h-9 w-64" aria-label="Round" value={stageId} onChange={(e) => setStageId(e.target.value)}>
-              <option value="">All shared candidates ({d.candidates.length})</option>
+              <option value="">All shared candidates ({d.totalShared})</option>
               {d.stages.map((s, i) => <option key={s.id} value={s.id}>Round {i + 1}: {s.name}{s.resultsPublishedAt ? ' · published' : ''}</option>)}
             </Select>
+            <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); setTerm(search.trim()); }}><Input aria-label="Search by name" className="h-9 w-48" placeholder="Search by name" value={search} onChange={(e) => setSearch(e.target.value)} /><Button type="submit" size="sm" variant="outline">Search</Button></form>
             {stage && live && Object.keys(draft).length > 0 && <Button size="sm" className="ml-auto" loading={save.isPending} onClick={() => save.mutate()}>Save {Object.keys(draft).length} outcome{Object.keys(draft).length === 1 ? '' : 's'}</Button>}
           </div>
-          {!candidates.length ? <EmptyState title={d.candidates.length ? 'No shared candidates at this round' : 'No candidates shared yet'} description="The placement office decides which applicants to share with you." /> : (
+          {!candidates.length ? <EmptyState title={d.totalShared ? 'No shared candidates match' : 'No candidates shared yet'} description="The placement office decides which applicants to share with you." /> : (
             <div className="divide-y">
               {candidates.map((c) => {
                 const res = stage ? c.results.find((r) => r.stageId === stage.id) : undefined;
@@ -363,6 +375,12 @@ export function RecruiterDrivePage() {
                   </div>
                 );
               })}
+            </div>
+          )}
+          {d.total > PAGE && (
+            <div className="flex items-center justify-between border-t p-3 text-sm">
+              <span>Showing {(page - 1) * PAGE + 1} to {Math.min(page * PAGE, d.total)} of {d.total}</span>
+              <div className="flex gap-2"><Button size="sm" variant="outline" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</Button><Button size="sm" variant="outline" disabled={page >= pages} onClick={() => setPage(page + 1)}>Next</Button></div>
             </div>
           )}
         </Card>

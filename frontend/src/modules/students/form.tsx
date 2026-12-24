@@ -174,7 +174,7 @@ export function FormDialog({
             <DialogTitle>{title}</DialogTitle>
             {description && <DialogDescription>{description}</DialogDescription>}
           </DialogHeader>
-          <DialogBody className="max-h-[65vh] overflow-y-auto">
+          <DialogBody className="max-h-[50vh] sm:max-h-[65vh] overflow-y-auto">
             {notice && <div className="mb-4 rounded-lg border border-warning/35 bg-warning/10 px-3 py-2 text-[13px]">{notice}</div>}
             <FormFields fields={fields} values={values} onChange={(n, v) => setValues((s) => ({ ...s, [n]: v }))} errors={errors} idPrefix={title.replace(/\W+/g, '-').toLowerCase()} />
           </DialogBody>

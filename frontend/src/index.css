@@ -132,3 +132,141 @@
 }
 
 .tabular { font-variant-numeric: tabular-nums; }
+
+/* ── Touch screens ─────────────────────────────────────────────
+   Finger-sized targets where the pointer is coarse; a mouse keeps the compact layout. */
+@media (pointer: coarse) {
+  button:not([role='checkbox'], [role='switch'], [role='radio']),
+  a.inline-flex,
+  select,
+  input:not([type='checkbox'], [type='radio']) {
+    min-height: 40px;
+  }
+  button:has(> svg:only-child),
+  a.inline-flex:has(> svg:only-child) {
+    min-width: 40px;
+  }
+  /* Small controls keep their look but get a larger area to touch. */
+  [role='checkbox'],
+  [role='radio'],
+  [role='switch'] {
+    position: relative;
+  }
+  [role='checkbox']::after,
+  [role='radio']::after,
+  [role='switch']::after {
+    content: '';
+    position: absolute;
+    inset: -12px;
+  }
+}
+
+/* ── Stacked tables (<Table stack>) ────────────────────────────
+   On a phone each row becomes a card and each cell carries its column name. */
+@media (max-width: 639px) {
+  table[data-stack],
+  table[data-stack] tbody,
+  table[data-stack] tbody tr,
+  table[data-stack] tbody td {
+    display: block;
+    width: 100%;
+  }
+  table[data-stack] thead,
+  table[data-stack] thead tr {
+    display: block;
+  }
+  /* Column headings move onto the cells; only a "tick everyone" box stays at the top. */
+  table[data-stack] thead th {
+    display: none;
+  }
+  table[data-stack] thead th:has([role='checkbox']) {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  table[data-stack] thead th:has([role='checkbox'])::after {
+    content: 'Tick everyone shown';
+  }
+  table[data-stack] tbody tr {
+    padding: 0.5rem 0;
+  }
+  table[data-stack] tbody td {
+    padding: 0.25rem 1rem;
+    text-align: left;
+    overflow-wrap: anywhere;
+  }
+  table[data-stack] tbody td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--muted-foreground);
+  }
+}
+@media (max-width: 639px) {
+  table[data-stack] tbody td select,
+  table[data-stack] tbody td input:not([type='checkbox']) {
+    width: 100%;
+  }
+}
+
+/* ── Public pages: paper, ink and a pin board ──────────────── */
+.paper {
+  --paper: #f6f1e4;
+  --sheet: #fffdf6;
+  --ink: #17213a;
+  --ink-soft: #4d566e;
+  --rule: #c9bfa4;
+  --marker: #ffd84d;
+  --pen: #b4432f;
+  background: var(--paper);
+  color: var(--ink);
+}
+.dark .paper {
+  --paper: #12151d;
+  --sheet: #1b1f2a;
+  --ink: #efe9d9;
+  --ink-soft: #b4ae9e;
+  --rule: #454a58;
+  --marker: #caa51f;
+  --pen: #f08a72;
+}
+.paper .serif { font-family: 'Fraunces', Georgia, serif; font-weight: 700; letter-spacing: -0.02em; }
+.paper .hand { font-family: 'Caveat', 'Segoe Print', cursive; }
+.paper .mono { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+.paper .marked { background: linear-gradient(transparent 58%, var(--marker) 58% 92%, transparent 92%); padding: 0 0.12em; }
+.paper .ink-button {
+  display: inline-flex; align-items: center; gap: 0.5rem; min-height: 46px; padding: 0 1.25rem;
+  background: var(--ink); color: var(--paper); font-weight: 600; border-radius: 4px;
+  box-shadow: 4px 4px 0 var(--marker); transition: translate 0.12s, box-shadow 0.12s;
+}
+.paper .ink-button:hover { translate: 2px 2px; box-shadow: 2px 2px 0 var(--marker); }
+.paper .ink-link { font-weight: 600; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; text-decoration-color: var(--marker); }
+.paper .board {
+  position: relative; padding: 1.75rem 1.25rem; border-radius: 6px; border: 10px solid #8a6238;
+  background-color: #b9895a;
+  background-image: radial-gradient(#0000001f 1px, transparent 1.5px), radial-gradient(#ffffff26 1px, transparent 1.5px);
+  background-size: 9px 9px, 13px 13px;
+  box-shadow: 0 18px 40px -18px #00000066, inset 0 0 24px #00000040;
+}
+.dark .paper .board { border-color: #4a3520; background-color: #5c4330; }
+.paper .slip {
+  position: relative; background: var(--sheet); color: var(--ink); padding: 1.6rem 1.4rem 1.4rem;
+  box-shadow: 0 1px 1px #0000001a, 0 10px 22px -12px #00000059;
+  border: 1px solid color-mix(in oklab, var(--rule) 55%, transparent);
+  transition: rotate 0.2s, translate 0.2s;
+}
+.paper a.slip:hover { rotate: 0deg; translate: 0 -4px; }
+.paper .pin {
+  position: absolute; top: -7px; left: 50%; width: 15px; height: 15px; margin-left: -7px; border-radius: 50%;
+  background: radial-gradient(circle at 35% 35%, #ff9a86, #b4432f 65%); box-shadow: 0 3px 4px #00000059;
+}
+.paper .stamp {
+  position: absolute; right: 0.6rem; bottom: -0.9rem; rotate: -11deg; border: 3px double var(--pen); color: var(--pen);
+  padding: 0.15rem 0.7rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.16em; font-size: 0.8rem; background: var(--sheet);
+}
+.paper .sticky-note { position: relative; width: min(15rem, 80%); background: #ffe873; color: #2b2712; padding: 0.9rem 1rem; line-height: 1.1; box-shadow: 0 8px 16px -8px #00000080; }
+.paper .chat { justify-self: start; align-self: start; background: var(--paper); border: 2px solid var(--ink); border-radius: 18px 18px 18px 3px; padding: 0.8rem 1.1rem; font-size: 1.1rem; font-weight: 500; }
+@media (prefers-reduced-motion: reduce) { .paper .slip, .paper .ink-button { transition: none; } }

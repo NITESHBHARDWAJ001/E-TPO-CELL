@@ -11,6 +11,7 @@ import { api, errorMessage, files } from '@/lib/api';
 import { Can, useOrg } from '@/lib/org';
 import { humanize } from '@/lib/utils';
 import { RequirePerm, useBatches, useDepartments } from '../organization/shared';
+import { useSeasons } from '../placements/SeasonsPage';
 
 interface Row { name: string; students: number; placed: number; offers: number; rate: number | null }
 interface Report {
@@ -35,14 +36,16 @@ export function AnalyticsPage() {
 
 function Inner() {
   const { orgId } = useOrg();
+  const seasons = useSeasons();
+  const [seasonId, setSeasonId] = useState('');
   const departments = useDepartments();
   const batches = useBatches();
   const [departmentId, setDepartmentId] = useState('');
   const [batchId, setBatchId] = useState('');
   const [table, setTable] = useState('summary');
   const [busy, setBusy] = useState(false);
-  const query = { ...(departmentId && { departmentId }), ...(batchId && { batchId }) };
-  const q = useQuery({ queryKey: ['org', orgId, 'analytics', departmentId, batchId], queryFn: () => api.get<Report>(`/orgs/${orgId}/analytics`, query) });
+  const query = { ...(departmentId && { departmentId }), ...(batchId && { batchId }), ...(seasonId && { seasonId }) };
+  const q = useQuery({ queryKey: ['org', orgId, 'analytics', departmentId, batchId, seasonId], queryFn: () => api.get<Report>(`/orgs/${orgId}/analytics`, query) });
 
   const download = async (format: 'csv' | 'pdf') => {
     setBusy(true);
@@ -70,13 +73,14 @@ function Inner() {
       <div className="mb-4 flex flex-wrap gap-2">
         <Select className="h-9 w-48" aria-label="Department" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}><option value="">All departments</option>{departments.data?.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}</Select>
         <Select className="h-9 w-48" aria-label="Batch" value={batchId} onChange={(e) => setBatchId(e.target.value)}><option value="">All batches</option>{batches.data?.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}</Select>
+        {Boolean(seasons.data?.items.length) && <Select className="h-9 w-48" aria-label="Season" value={seasonId} onChange={(e) => setSeasonId(e.target.value)}><option value="">All seasons</option>{seasons.data!.items.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</Select>}
       </div>
       {q.isLoading ? <Card><TableSkeleton rows={6} /></Card> : q.error || !r ? <Card><ErrorState error={q.error} onRetry={q.refetch} /></Card> : (
         <div className="space-y-5">
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
             <StatCard label="Students" value={r.placement.students} />
             <StatCard label="Placed (unique students)" value={r.placement.uniquePlaced} hint={`${nz(r.placement.placementRate, '%')} placement rate`} />
-            <StatCard label="Total offers" value={r.placement.totalOffers} hint={`${r.placement.multipleOfferStudents} students hold more than one`} />
+            <StatCard label="Total offers" value={r.placement.totalOffers} hint={r.placement.multipleOfferStudents === 1 ? '1 student holds more than one' : `${r.placement.multipleOfferStudents} students hold more than one`} />
             <StatCard label="Median CTC" value={nz(r.placement.medianCtcLpa, ' LPA')} hint={`Highest ${nz(r.placement.highestCtcLpa, ' LPA')} · average ${nz(r.placement.averageCtcLpa, ' LPA')}`} />
           </div>
 

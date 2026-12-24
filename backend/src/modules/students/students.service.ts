@@ -163,8 +163,9 @@ export async function getProfile(ctx: OrgContext, a: StudentAccess) {
     profile: profile
       ? {
           ...safeProfile,
-          activeBacklogs: profile.backlogs.filter((b) => !b.cleared).length,
-          totalBacklogs: profile.backlogs.length,
+          // The college's count wins over the student's own list, as it does for eligibility.
+          activeBacklogs: profile.officialActiveBacklogs ?? profile.backlogs.filter((b) => !b.cleared).length,
+          totalBacklogs: profile.officialTotalBacklogs ?? profile.backlogs.length,
           share: { enabled: Boolean(profile.shareTokenHash && profile.shareEnabledAt), sections: profile.sharedSections, expiresAt: profile.shareExpiresAt },
         }
       : null,
@@ -178,6 +179,12 @@ export async function getProfile(ctx: OrgContext, a: StudentAccess) {
 }
 
 // ───────────────────────── Write: core fields ─────────────────────────
+
+const MARKS_LOCKED = 'These come from the college’s own record. Ask the placement office if something is wrong.';
+/** With an official backlog count on file, the student's own list is no longer what counts. */
+const assertBacklogsOpen = (section: SectionKey, a: StudentAccess, p: { officialActiveBacklogs: number | null }) => {
+  if (section === 'backlogs' && a.self && p.officialActiveBacklogs != null) throw conflict(MARKS_LOCKED);
+};
 
 export async function updateCore(
   ctx: OrgContext,
@@ -198,6 +205,8 @@ export async function updateCore(
       if (cgpa != null && cgpa > scale) throw badRequest('CGPA cannot exceed the scale');
     }
     const changes = diff(profile as unknown as Record<string, unknown>, body);
+    // Marks loaded by the college win. A student can still fill in what the college left blank.
+    if (section === 'academics' && a.self && profile.marksLockedAt && Object.keys(changes).some((k) => (profile as unknown as Record<string, unknown>)[k] != null)) throw conflict(MARKS_LOCKED);
     if (!Object.keys(changes).length) return refreshCompleteness(tx, profile.id);
     await tx.studentProfile.update({ where: { id: profile.id }, data });
     await log(tx, profile.id, a, ctx.userId, { section, action: 'UPDATE', changes: changes as Prisma.InputJsonValue });
@@ -247,7 +256,7 @@ export async function createSectionItem(ctx: OrgContext, a: StudentAccess, secti
   const value = sectionSchemas[section].parse(raw) as Record<string, unknown>;
   checkSectionRules(section, value);
   return prisma.$transaction(async (tx) => {
-    const profile = await ensureProfile(tx, a);
+    const profile = await ensureProfile(tx, a); assertBacklogsOpen(section, a, profile);
     const d = delegate(tx, section);
     if ((await d.count({ where: { profileId: profile.id } })) >= SECTION_LIMIT[section]) {
       throw badRequest(`You can add at most ${SECTION_LIMIT[section]} entries here`);
@@ -264,7 +273,7 @@ export async function updateSectionItem(ctx: OrgContext, a: StudentAccess, secti
   const schema = sectionSchemas[section] as unknown as z.AnyZodObject;
   const value = schema.partial().parse(raw) as Record<string, unknown>;
   return prisma.$transaction(async (tx) => {
-    const profile = await ensureProfile(tx, a);
+    const profile = await ensureProfile(tx, a); assertBacklogsOpen(section, a, profile);
     const d = delegate(tx, section);
     const existing = await d.findFirst({ where: { id: itemId, profileId: profile.id } });
     if (!existing) throw notFound('Entry');
@@ -284,7 +293,7 @@ export async function updateSectionItem(ctx: OrgContext, a: StudentAccess, secti
 
 export async function deleteSectionItem(ctx: OrgContext, a: StudentAccess, section: SectionKey, itemId: string) {
   return prisma.$transaction(async (tx) => {
-    const profile = await ensureProfile(tx, a);
+    const profile = await ensureProfile(tx, a); assertBacklogsOpen(section, a, profile);
     const d = delegate(tx, section);
     const existing = await d.findFirst({ where: { id: itemId, profileId: profile.id } });
     if (!existing) throw notFound('Entry');

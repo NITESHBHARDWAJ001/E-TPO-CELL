@@ -63,14 +63,18 @@ export function LoginPage() {
   const navigate = useNavigate();
   const [params] = useSearchParams();
   const [error, setError] = useState<string | null>(null);
+  const [needsCode, setNeedsCode] = useState(false);
+  const [code, setCode] = useState('');
   const { register, handleSubmit, formState } = useForm<z.infer<typeof loginSchema>>({ resolver: zodResolver(loginSchema) });
 
   const onSubmit = handleSubmit(async (v) => {
     setError(null);
     try {
-      const me = await login(v.email, v.password);
+      const me = await login(v.email, v.password, needsCode ? code.trim() : undefined);
       navigate(safeNext(params.get('next')) ?? (me.isPlatformAdmin ? '/app/platform' : '/app'), { replace: true });
     } catch (e) {
+      if (e instanceof ApiError && e.code === 'TWO_FACTOR_REQUIRED') return setNeedsCode(true);
+      setCode('');
       setError(errorMessage(e));
     }
   });
@@ -93,12 +97,17 @@ export function LoginPage() {
         <Field label="Password" htmlFor="password" error={formState.errors.password?.message}>
           <Input id="password" type="password" autoComplete="current-password" {...register('password')} aria-invalid={!!formState.errors.password} />
         </Field>
+        {needsCode && (
+          <Field label="Code from your authenticator app" htmlFor="code" hint="Lost your phone? Type one of your recovery codes.">
+            <Input id="code" autoFocus autoComplete="one-time-code" maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} />
+          </Field>
+        )}
         <div className="flex justify-end">
           <Link to="/forgot-password" className="text-[13px] font-medium text-primary hover:underline">
             Forgot password?
           </Link>
         </div>
-        <Button type="submit" className="w-full" loading={formState.isSubmitting}>
+        <Button type="submit" className="w-full" loading={formState.isSubmitting} disabled={needsCode && code.trim().length < 6}>
           Sign in
         </Button>
       </form>

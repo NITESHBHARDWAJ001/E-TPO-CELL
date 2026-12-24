@@ -415,7 +415,7 @@ function CompanyDetailInner() {
           <TabsTrigger value="alumni">Alumni ({c.alumniConnections.length})</TabsTrigger>
         </TabsList>
 
-        <TabsContent value="overview" className="mt-4 grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
+        <TabsContent value="overview" className="mt-4 grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_320px]">
           <Card>
             <CardHeader><CardTitle>Details</CardTitle></CardHeader>
             <CardContent className="space-y-4 pt-0">

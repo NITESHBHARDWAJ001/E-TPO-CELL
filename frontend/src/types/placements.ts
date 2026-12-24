@@ -98,6 +98,7 @@ export type EligibilityRule =
   | { type: 'VERIFIED_PROFILE'; label?: string }
   | { type: 'MAX_OFFERS'; value: number; label?: string }
   | { type: 'NO_ACCEPTED_OFFER'; label?: string }
+  | { type: 'ONE_JOB'; minIncreasePercent?: number; minCtcLpa?: number; label?: string }
   | { type: 'PACKAGE_UPGRADE'; minIncreasePercent?: number; minCtcLpa?: number; label?: string };
 export type RuleType = EligibilityRule['type'];
 
@@ -158,6 +159,10 @@ export interface DriveDetail {
   ctcMaxLpa: number | null;
   stipendMonthly: number | null;
   compensationNote: string | null;
+  bondMonths: number | null;
+  bondAmount: number | null;
+  bondDocuments: string | null;
+  bondNote: string | null;
   requiredSkills: string[];
   openings: number | null;
   applicationDeadline: string | null;
@@ -166,6 +171,7 @@ export interface DriveDetail {
   bypassPolicy: boolean;
   resumeRequired: boolean;
   allowWithdrawal: boolean;
+  season: { id: string; name: string } | null;
   releasedFields: ReleasableField[];
   publishedAt: string | null;
   createdAt: string;
@@ -204,6 +210,9 @@ export interface ApplicationRow {
   cgpa: number | null;
   cgpaScale: number | null;
   activeBacklogs: number;
+  marksVerified: boolean;
+  closedReason: string | null;
+  closedNote: string | null;
   status: ApplicationStatus;
   currentStage: { id: string; name: string } | null;
   results: { stageId: string; outcome: Outcome; score: number | null; remarks: string | null; decidedByKind: string }[];
@@ -231,8 +240,22 @@ export interface InterviewRow {
 
 export interface EligibilityPreview { students: number; eligible: number; rules: { label: string; source: string; failed: number }[] }
 
+export interface Season { id: string; name: string; graduationYears: number[]; startsOn: string | null; endsOn: string | null; isCurrent: boolean; closedAt: string | null; drives: number }
+export interface SeasonList { items: Season[]; batchYears: number[] }
+export interface PlacementPolicy { rules: EligibilityRule[]; acceptRule: 'NONE' | 'ONE_JOB' | 'ONE_JOB_UPGRADE'; upgradeMinPercent: number | null; upgradeMinCtcLpa: number | null; offerReplyDays: number | null; updatedAt: string | null }
+
 export interface PlacementStats {
   students: number;
+  /** Students still looking for a campus job: the base of the placement rate. */
+  looking: number;
+  otherPlans: Record<string, number>;
+  /** Set when these are a closed season's saved figures. */
+  frozenAt: string | null;
+  offeredStudents: number;
+  waitingForAnswer: number;
+  joined: number;
+  internshipOffers: number;
+  internshipStudents: number;
   totalOffers: number;
   uniquePlaced: number;
   placementRate: number | null;
@@ -243,22 +266,34 @@ export interface PlacementStats {
   averageCtcLpa: number | null;
   medianCtcLpa: number | null;
   drives: Partial<Record<DriveStatus, number>>;
-  byDepartment: { department: string; students: number; placed: number; offers: number; rate: number | null }[];
+  byDepartment: { department: string; students: number; looking: number; offered: number; placed: number; offers: number; internships: number; rate: number | null }[];
 }
 
 // ───────── Offers ─────────
 
-export type OfferStatus = 'EXTENDED' | 'ACCEPTED' | 'DECLINED' | 'REVOKED' | 'JOINED';
+export type OfferStatus = 'EXTENDED' | 'ACCEPTED' | 'DECLINED' | 'REVOKED' | 'JOINED' | 'EXPIRED';
 export interface Offer {
   id: string;
   title: string;
+  kind: 'JOB' | 'INTERNSHIP';
+  replyBy: string | null;
+  verifyCode?: string | null;
+  closedReason: string | null;
+  /** Student view only: what accepting would close. */
+  ifAccepted?: { blockedBy: string | null; offers: string[]; applications: string[] } | null;
   ctcLpa: number | null;
   stipendMonthly: number | null;
   location: string | null;
   joiningDate: string | null;
+  bondMonths: number | null;
+  bondAmount: number | null;
+  bondDocuments: string | null;
+  bondNote: string | null;
+  /** Student view: identifies the bond terms shown, sent back when accepting. null = nothing to confirm. */
+  bondKey?: string | null;
   status: OfferStatus;
   isOffCampus: boolean;
-  notes: string | null;
+  notes?: string | null;
   createdAt: string;
   respondedAt: string | null;
   company: { id: string; name: string };
@@ -286,6 +321,7 @@ export interface OpportunityListItem {
   ctcMinLpa: number | null;
   ctcMaxLpa: number | null;
   stipendMonthly: number | null;
+  bondMonths: number | null;
   applicationDeadline: string | null;
   driveDate: string | null;
   requiredSkills: string[];
@@ -308,6 +344,10 @@ export interface Opportunity {
   ctcMaxLpa: number | null;
   stipendMonthly: number | null;
   compensationNote: string | null;
+  bondMonths: number | null;
+  bondAmount: number | null;
+  bondDocuments: string | null;
+  bondNote: string | null;
   requiredSkills: string[];
   openings: number | null;
   applicationDeadline: string | null;
@@ -326,6 +366,8 @@ export interface Opportunity {
     currentStageId: string | null;
     appliedAt: string;
     withdrawnAt: string | null;
+    closedReason: string | null;
+    closedNote: string | null;
     canWithdraw: boolean;
     results: { stageId: string; outcome: Outcome }[];
     interviews: { id: string; stageId: string; scheduledAt: string; durationMinutes: number; mode: string; location: string | null; meetingUrl: string | null; status: string }[];
@@ -379,6 +421,10 @@ export interface RecruiterDrive {
   proposedByMe: boolean;
   stages: { id: string; name: string; kind: StageKind; scheduledAt: string | null; venue: string | null; position: number; resultsPublishedAt: string | null }[];
   candidates: RecruiterCandidate[];
+  total: number;
+  totalShared: number;
+  page: number;
+  pageSize: number;
 }
 
 export interface RecruiterOffer {

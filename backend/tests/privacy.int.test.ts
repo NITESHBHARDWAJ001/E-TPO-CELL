@@ -12,12 +12,12 @@ describe.skipIf(!hasDb)('consent and data rights', () => {
     const a = await createUser(); adminUserId = a.id;
     await prisma.platformAdmin.create({ data: { userId: a.id, createdVia: 'test' } });
     admin = await login(a.email);
-    const s = await createUser(); studentId = s.id;
+    const s = await createUser({ accepted: false }); studentId = s.id;
     const m = await addMember(org.id, s.id, [{ key: 'STUDENT', scopeType: 'OWN' }], { userType: 'STUDENT_ALUMNI' });
     const p = await prisma.studentProfile.create({ data: { organizationId: org.id, membershipId: m.id, userId: s.id } });
     await prisma.studentSkill.create({ data: { profileId: p.id, name: 'Python' } });
     student = await login(s.email);
-    other = await login((await createUser()).email);
+    other = await login((await createUser({ accepted: false })).email);
   });
 
   it('will not create an account without accepting the terms and confirming adulthood', async () => {

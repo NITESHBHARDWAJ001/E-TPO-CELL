@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { eligibilityRules } from './eligibility.js';
+import { bondFields, bondOrder, bondOrderMessage } from './bond.js';
 
 const id = z.string().min(10).max(40);
 const optText = (max: number) => z.string().trim().max(max).nullable().optional();
@@ -29,11 +30,13 @@ const driveFields = {
   ctcMaxLpa: z.number().min(0).max(1000).nullable().optional(),
   stipendMonthly: z.number().int().min(0).max(10_000_000).nullable().optional(),
   compensationNote: optText(500),
+  ...bondFields,
   requiredSkills: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
   openings: z.number().int().min(1).max(100000).nullable().optional(),
   applicationDeadline: z.coerce.date().nullable().optional(),
   driveDate: z.coerce.date().nullable().optional(),
   venue: optText(200),
+  seasonId: id.nullable().optional(),
   eligibilityRules: eligibilityRules.default([]),
   bypassPolicy: z.boolean().default(false),
   resumeRequired: z.boolean().default(true),
@@ -45,12 +48,14 @@ const ctcOrder = (v: { ctcMinLpa?: number | null; ctcMaxLpa?: number | null }) =
 
 export const createDriveBody = z
   .object({ ...driveFields, stages: z.array(stageInput).min(1).max(12) })
+  .refine(bondOrder, bondOrderMessage)
   .refine(ctcOrder, { message: 'Minimum CTC cannot exceed maximum CTC', path: ['ctcMaxLpa'] });
 
 export const updateDriveBody = z
   .object(driveFields)
   .omit({ companyId: true })
   .partial()
+  .refine(bondOrder, bondOrderMessage)
   .refine(ctcOrder, { message: 'Minimum CTC cannot exceed maximum CTC', path: ['ctcMaxLpa'] });
 
 export const stagesBody = z.object({ stages: z.array(stageInput).min(1).max(12) });
@@ -61,6 +66,7 @@ export const driveListQuery = z.object({
   q: z.string().trim().max(120).optional(),
   status: z.enum(['DRAFT', 'PROPOSED', 'PUBLISHED', 'CLOSED', 'COMPLETED', 'CANCELLED']).optional(),
   companyId: z.string().max(40).optional(),
+  seasonId: z.string().max(40).optional(),
 });
 
 export const driveStatusBody = z.object({ status: z.enum(['PUBLISHED', 'CLOSED', 'COMPLETED', 'CANCELLED']), note: optText(500) });
@@ -76,9 +82,19 @@ export const eligibilityPreviewBody = z.object({
   bypassPolicy: z.boolean().default(false),
   ctcMinLpa: z.number().min(0).max(1000).nullable().optional(),
   ctcMaxLpa: z.number().min(0).max(1000).nullable().optional(),
+  employmentType: z.enum(EMPLOYMENT_TYPES).optional(),
 });
 
-export const policyBody = z.object({ rules: eligibilityRules });
+export const ACCEPT_RULES = ['NONE', 'ONE_JOB', 'ONE_JOB_UPGRADE'] as const;
+export const policyBody = z
+  .object({
+    rules: eligibilityRules,
+    acceptRule: z.enum(ACCEPT_RULES).optional(),
+    upgradeMinPercent: z.number().min(0).max(1000).nullable().optional(),
+    upgradeMinCtcLpa: z.number().min(0).max(1000).nullable().optional(),
+    offerReplyDays: z.number().int().min(1).max(90).nullable().optional(),
+  })
+  .refine((v) => v.acceptRule !== 'ONE_JOB_UPGRADE' || v.upgradeMinPercent != null || v.upgradeMinCtcLpa != null, { message: 'Say how much better the next job has to be', path: ['upgradeMinPercent'] });
 
 export const applyBody = z.object({ resumeId: id.nullable().optional() });
 
@@ -137,27 +153,39 @@ export const feedbackBody = z.object({
 export const manualAttendanceBody = z.object({ applicationIds: z.array(id).min(1).max(1000), present: z.boolean() });
 export const attendCodeBody = z.object({ code: z.string().min(16).max(64).regex(/^[A-Za-z0-9_-]+$/) });
 
-export const OFFER_STATUSES = ['EXTENDED', 'ACCEPTED', 'DECLINED', 'REVOKED', 'JOINED'] as const;
+export const OFFER_STATUSES = ['EXTENDED', 'ACCEPTED', 'DECLINED', 'REVOKED', 'JOINED', 'EXPIRED'] as const;
+export const OFFER_KINDS = ['JOB', 'INTERNSHIP'] as const;
+const reason = z.string().trim().min(5, 'Give a short reason (5+ characters)').max(500);
+export const correctionBody = z.object({ applicationId: id, outcome: z.enum(['PASSED', 'FAILED']), reason });
+export const reasonBody = z.object({ reason });
+export const bulkReasonBody = z.object({ applicationIds: z.array(id).min(1).max(500), reason });
 export const offerBody = z.object({
   membershipId: id,
   companyId: id.optional(),
   driveId: id.nullable().optional(),
   title: z.string().trim().min(2).max(160),
+  /** Worked out from the drive when left out. */
+  kind: z.enum(OFFER_KINDS).optional(),
+  replyBy: z.coerce.date().nullable().optional(),
   ctcLpa: z.number().min(0).max(1000).nullable().optional(),
   stipendMonthly: z.number().int().min(0).max(10_000_000).nullable().optional(),
   location: optText(120),
   joiningDate: z.coerce.date().nullable().optional(),
   isOffCampus: z.boolean().default(false),
   notes: optText(2000),
-});
+  ...bondFields,
+}).refine(bondOrder, bondOrderMessage);
 export const offerUpdateBody = z.object({
   status: z.enum(['REVOKED', 'JOINED', 'EXTENDED']).optional(),
+  kind: z.enum(OFFER_KINDS).optional(),
+  replyBy: z.coerce.date().nullable().optional(),
   ctcLpa: z.number().min(0).max(1000).nullable().optional(),
   stipendMonthly: z.number().int().min(0).max(10_000_000).nullable().optional(),
   location: optText(120),
   joiningDate: z.coerce.date().nullable().optional(),
   notes: optText(2000),
-});
+  ...bondFields,
+}).refine(bondOrder, bondOrderMessage);
 export const offerListQuery = z.object({
   page: z.coerce.number().int().min(1).default(1),
   pageSize: z.coerce.number().int().min(1).max(200).default(50),
@@ -168,5 +196,15 @@ export const offerListQuery = z.object({
   departmentId: z.string().max(40).optional(),
   batchId: z.string().max(40).optional(),
 });
-export const offerRespondBody = z.object({ decision: z.enum(['ACCEPT', 'DECLINE']) });
-export const statsQuery = z.object({ batchId: z.string().max(40).optional() });
+export const offerRespondBody = z.object({ decision: z.enum(['ACCEPT', 'DECLINE']), /** Proves which bond terms the student read. */ bondKey: z.string().max(40).nullable().optional() });
+export const statsQuery = z.object({ batchId: z.string().max(40).optional(), seasonId: z.string().max(40).optional() });
+
+export const seasonBody = z
+  .object({
+    name: z.string().trim().min(3).max(60),
+    graduationYears: z.array(z.number().int().min(1990).max(2100)).min(1).max(6).transform((v) => [...new Set(v)].sort()),
+    startsOn: z.coerce.date().nullable().optional(),
+    endsOn: z.coerce.date().nullable().optional(),
+    isCurrent: z.boolean().optional(),
+  })
+  .refine((v) => !v.startsOn || !v.endsOn || v.startsOn <= v.endsOn, { message: 'The season cannot end before it starts', path: ['endsOn'] });

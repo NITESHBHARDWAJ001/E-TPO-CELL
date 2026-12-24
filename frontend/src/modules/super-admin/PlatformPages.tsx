@@ -1,3 +1,4 @@
+import { FormDialog } from '../students/form';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -38,7 +39,7 @@ export function PlatformDashboard() {
         <StatCard label="Suspended / deactivated" value={s.organizations.suspended + s.organizations.deactivated} hint={`${s.organizations.suspended} suspended · ${s.organizations.deactivated} deactivated`} icon={<LuCircleX />} />
         <StatCard label="Registered users" value={s.users.total} hint={`${s.users.activeStaffMemberships} staff · ${s.users.activeStudentAlumniMemberships} student/alumni memberships`} icon={<LuUsers />} to="/app/platform/users" />
       </div>
-      <div className="mt-6 grid gap-6 lg:grid-cols-[1.6fr_1fr]">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[1.6fr_1fr]">
         <Card>
           <CardHeader>
             <CardTitle>Growth — last 6 months</CardTitle>
@@ -197,7 +198,7 @@ export function RequestDetailPage() {
           ) : null
         }
       />
-      <div className="grid gap-6 lg:grid-cols-[1.6fr_1fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[1.6fr_1fr]">
         <div className="space-y-6">
           <Card>
             <CardHeader><CardTitle>Institution</CardTitle></CardHeader>
@@ -416,7 +417,7 @@ export function OrganizationDetailPage() {
         <StatCard label="Pending verification" value={pending} />
         <StatCard label="Departments" value={o.stats.departments} hint={`${o.stats.pendingInvites} pending invitations`} />
       </div>
-      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+      <div className="mt-6 grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>Organization admins</CardTitle></CardHeader>
           {o.admins.length === 0 ? (
@@ -486,7 +487,7 @@ export function OrganizationDetailPage() {
 }
 
 interface UserRow {
-  id: string; email: string; fullName: string; status: 'ACTIVE' | 'LOCKED' | 'DISABLED'; emailVerifiedAt: string | null; lastLoginAt: string | null; createdAt: string;
+  id: string; email: string; fullName: string; status: 'ACTIVE' | 'LOCKED' | 'DISABLED'; emailVerifiedAt: string | null; lastLoginAt: string | null; createdAt: string; totpEnabledAt?: string | null;
   platformAdmin: { id: string } | null; memberships: { status: string; userType: string; organization: { id: string; name: string } }[];
 }
 
@@ -494,6 +495,7 @@ export function UsersPage() {
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [target, setTarget] = useState<UserRow | null>(null);
+  const [reset, setReset] = useState<UserRow | null>(null);
   const qc = useQueryClient();
   const list = useQuery({ queryKey: ['platform', 'users', q, page], queryFn: () => api.get<Paged<UserRow>>('/platform/users', { q, page }), placeholderData: keepPreviousData });
   const toggle = useMutation({
@@ -525,8 +527,9 @@ export function UsersPage() {
                   </TD>
                   <TD className="max-w-64 truncate text-muted-foreground">{u.memberships.map((m) => m.organization.name).join(', ') || '—'}</TD>
                   <TD className="text-muted-foreground">{u.lastLoginAt ? timeAgo(u.lastLoginAt) : 'Never'}</TD>
-                  <TD><Badge tone={u.status === 'ACTIVE' ? 'success' : 'danger'}>{humanize(u.status)}</Badge></TD>
+                  <TD><Badge tone={u.status === 'ACTIVE' ? 'success' : 'danger'}>{humanize(u.status)}</Badge>{u.totpEnabledAt && <div className="mt-0.5 text-xs text-muted-foreground">two-step on</div>}</TD>
                   <TD className="text-right">
+                    {u.totpEnabledAt && <Button size="sm" variant="ghost" onClick={() => setReset(u)}>Reset two-step</Button>}
                     {!u.platformAdmin && <Button size="sm" variant="ghost" onClick={() => setTarget(u)}>{u.status === 'DISABLED' ? 'Enable' : 'Disable'}</Button>}
                   </TD>
                 </TR>
@@ -536,6 +539,8 @@ export function UsersPage() {
         )}
         {list.data && <Pagination page={list.data.page} totalPages={list.data.totalPages} total={list.data.total} onPage={setPage} />}
       </Card>
+      <FormDialog open={!!reset} onOpenChange={(o) => !o && setReset(null)} title={`Turn off two-step sign-in for ${reset?.fullName ?? ''}?`} description="Only do this after checking who is asking, for example in person or on a number you already have. They are signed out and told." fields={[{ name: 'note', label: 'How did you check it was them?', type: 'textarea', required: true }]} submitLabel="Turn off"
+        onSubmit={async (v) => { await api.post(`/platform/users/${reset!.id}/two-factor/reset`, v); toast.success('Two-step sign-in turned off'); qc.invalidateQueries({ queryKey: ['platform', 'users'] }); }} />
       <ConfirmDialog
         open={!!target}
         onOpenChange={(o) => !o && setTarget(null)}

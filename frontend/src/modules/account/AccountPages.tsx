@@ -1,3 +1,4 @@
+import { TwoFactorCard } from './TwoFactorCard';
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -35,7 +36,7 @@ export function WorkspacesPage() {
           </Button>
         }
       />
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-4 md:grid-cols-2 xl:grid-cols-3">
         {user?.isPlatformAdmin && (
           <Link to="/app/platform">
             <Card className="h-full border-primary/25 p-5 transition-colors hover:border-primary/50">
@@ -154,7 +155,7 @@ export function JoinOrganizationPage() {
   return (
     <>
       <PageHeader title="Join an organization" description="Find your institution and send a membership request. An authorised member will verify it." />
-      <div className="grid gap-6 lg:grid-cols-[1fr_1.3fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-[1fr_1.3fr]">
         <Card>
           <CardHeader>
             <CardTitle>1. Find your institution</CardTitle>
@@ -350,7 +351,7 @@ export function AccountPage() {
   return (
     <>
       <PageHeader title="Account & security" description="Your account is shared across every organization you belong to." />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Profile</CardTitle>
@@ -414,6 +415,7 @@ export function AccountPage() {
             <Button type="submit" loading={pw.formState.isSubmitting}>Update password</Button>
           </form>
         </Card>
+        <TwoFactorCard />
         <PrivacyCard />
       </div>
     </>

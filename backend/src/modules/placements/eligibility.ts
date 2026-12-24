@@ -42,6 +42,11 @@ export const eligibilityRule = z.discriminatedUnion('type', [
     minCtcLpa: z.number().min(0).max(1000).optional(),
     label,
   }),
+  /**
+   * Added by the college's offer policy (see policyRules), not picked in the rule builder. After accepting a job a student
+   * may only sit for jobs that beat it by the given margin; with no margin set, for none. Internships are never affected.
+   */
+  z.object({ type: z.literal('ONE_JOB'), minIncreasePercent: z.number().min(0).max(1000).optional(), minCtcLpa: z.number().min(0).max(1000).optional(), label }),
 ]);
 export type EligibilityRule = z.infer<typeof eligibilityRule>;
 export const eligibilityRules = z.array(eligibilityRule).max(40);
@@ -63,12 +68,18 @@ export interface StudentFacts {
   skills: string[];
   verified: boolean;
   hasProfile: boolean;
+  /** Job offers only. An internship is not a placement. */
   liveOffers: { ctcLpa: number | null; status: string }[];
+  /** Set when the placement office has barred the student from applying. */
+  block?: { reason: string; until: Date | null } | null;
+  /** SEEKING unless the student said they are not looking for a campus job. */
+  careerPath?: string;
 }
 
 export interface DriveFacts {
   /** CTC used for package policies: the upper bound if given, else the lower bound. */
   ctcLpa: number | null;
+  internship?: boolean;
 }
 
 export interface NameLookup {
@@ -77,7 +88,7 @@ export interface NameLookup {
 }
 
 export interface EligibilityCheck {
-  type: EligibilityRule['type'];
+  type: EligibilityRule['type'] | 'PLACEMENT_BLOCK' | 'CAREER_PATH';
   source: 'DRIVE' | 'POLICY';
   label: string;
   passed: boolean;
@@ -111,6 +122,10 @@ export function describeRule(rule: EligibilityRule, lookup: NameLookup = {}): st
     case 'VERIFIED_PROFILE': return 'Profile verified by the placement office';
     case 'MAX_OFFERS': return rule.value === 0 ? 'Not already placed' : `Holding fewer than ${rule.value + 1} offers`;
     case 'NO_ACCEPTED_OFFER': return 'Has not accepted another offer';
+    case 'ONE_JOB': {
+      const parts = margin(rule);
+      return parts.length ? `After accepting a job, only roles paying ${parts.join(' and ')}` : 'One job per student';
+    }
     case 'PACKAGE_UPGRADE': {
       const parts = [];
       if (rule.minIncreasePercent != null) parts.push(`${fmt(rule.minIncreasePercent)}% more than your best offer`);
@@ -119,6 +134,20 @@ export function describeRule(rule: EligibilityRule, lookup: NameLookup = {}): st
     }
   }
 }
+
+const margin = (r: { minIncreasePercent?: number; minCtcLpa?: number }) => [
+  ...(r.minIncreasePercent != null ? [`${fmt(r.minIncreasePercent)}% more than it`] : []),
+  ...(r.minCtcLpa != null ? [`at least ${fmt(r.minCtcLpa)} LPA`] : []),
+];
+
+/** Whether a role paying `ctc` is a clear enough step up from `best` under the college's margin. */
+export function beatsOffer(rule: { minIncreasePercent?: number; minCtcLpa?: number }, ctc: number | null, best: number): boolean {
+  if (rule.minIncreasePercent == null && rule.minCtcLpa == null) return false;
+  if (ctc == null) return false;
+  return (rule.minIncreasePercent == null || ctc >= best * (1 + rule.minIncreasePercent / 100)) && (rule.minCtcLpa == null || ctc >= rule.minCtcLpa);
+}
+
+export const CAREER_PATHS: Record<string, string> = { SEEKING: 'Looking for a job', HIGHER_STUDIES: 'Higher studies', OWN_BUSINESS: 'Own business', GOVT_EXAMS: 'Preparing for government exams', NOT_INTERESTED: 'Not looking for a campus job' };
 
 function check(rule: EligibilityRule, f: StudentFacts, d: DriveFacts, lookup: NameLookup): { passed: boolean; reason: string } {
   switch (rule.type) {
@@ -183,6 +212,14 @@ function check(rule: EligibilityRule, f: StudentFacts, d: DriveFacts, lookup: Na
       const accepted = f.liveOffers.some((o) => o.status === 'ACCEPTED' || o.status === 'JOINED');
       return accepted ? { passed: false, reason: 'Has already accepted an offer' } : { passed: true, reason: 'No accepted offer' };
     }
+    case 'ONE_JOB': {
+      const held = f.liveOffers.filter((o) => o.status === 'ACCEPTED' || o.status === 'JOINED');
+      if (!held.length) return { passed: true, reason: 'No accepted job yet' };
+      if (d.internship) return { passed: true, reason: 'Internships are open to placed students' };
+      const best = Math.max(0, ...held.map((o) => o.ctcLpa ?? 0));
+      if (beatsOffer(rule, d.ctcLpa, best)) return { passed: true, reason: `${fmt(d.ctcLpa!)} LPA is a big enough step up from ${fmt(best)} LPA` };
+      return { passed: false, reason: margin(rule).length ? `You have accepted a job. This role would have to pay ${margin(rule).join(' and ')}` : 'You have already accepted a job, and the college allows one job per student' };
+    }
     case 'PACKAGE_UPGRADE': {
       if (!f.liveOffers.length) return { passed: true, reason: 'Not placed yet' };
       const best = Math.max(0, ...f.liveOffers.map((o) => o.ctcLpa ?? 0));
@@ -209,8 +246,17 @@ export function evaluateEligibility(
     ...policyRules.map((r) => ({ r, source: 'POLICY' as const })),
     ...driveRules.map((r) => ({ r, source: 'DRIVE' as const })),
   ].map(({ r, source }) => ({ type: r.type, source, label: describeRule(r, lookup), ...check(r, facts, drive, lookup) }));
+  if (facts.careerPath && facts.careerPath !== 'SEEKING') {
+    checks.unshift({ type: 'CAREER_PATH', source: 'POLICY', label: 'Looking for a job', passed: false, reason: `Your plan is set to “${CAREER_PATHS[facts.careerPath] ?? facts.careerPath}”. Change it on your profile if you want to apply` });
+  }
+  if (facts.block) {
+    const until = facts.block.until ? ` until ${facts.block.until.toLocaleDateString('en-IN', { dateStyle: 'medium', timeZone: 'Asia/Kolkata' })}` : '';
+    checks.unshift({ type: 'PLACEMENT_BLOCK', source: 'POLICY', label: 'Allowed to apply', passed: false, reason: `The placement office has paused applications${until}: ${facts.block.reason}` });
+  }
   return { eligible: checks.every((c) => c.passed), checks };
 }
+
+export const driveFacts = (d: { ctcMinLpa: number | null; ctcMaxLpa: number | null; employmentType?: string }): DriveFacts => ({ ctcLpa: driveCtc(d), internship: d.employmentType === 'INTERNSHIP' });
 
 /** CTC figure used by package policies. */
 export const driveCtc = (d: { ctcMinLpa: number | null; ctcMaxLpa: number | null }) => d.ctcMaxLpa ?? d.ctcMinLpa ?? null;

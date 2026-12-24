@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { detachPush } from '@/modules/account/push';
-import { api, refreshSession, tokenStore } from './api';
+import { api, refreshSession, onConsentRequired, tokenStore } from './api';
+import { clearOffline, offlineOwner } from './offline';
 import type { Me } from '@/types/api';
 
 interface AuthState {
   user: Me | null;
   status: 'loading' | 'authenticated' | 'anonymous';
-  login: (email: string, password: string) => Promise<Me>;
+  login: (email: string, password: string, code?: string) => Promise<Me>;
   register: (fullName: string, email: string, password: string) => Promise<Me>;
   logout: () => Promise<void>;
   reload: () => Promise<Me | null>;
@@ -22,13 +23,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const clear = useCallback(() => {
     tokenStore.set(null);
+    void clearOffline(); // saved copies belong to the person who was signed in
+    offlineOwner.set(null);
     setUser(null);
     setStatus('anonymous');
     qc.clear();
   }, [qc]);
 
+  useEffect(() => offlineOwner.set(user?.id ?? null), [user?.id]);
+
   useEffect(() => {
     tokenStore.onLost(clear);
+    onConsentRequired(() => setUser((u) => (u && !u.consentRequired ? { ...u, consentRequired: true } : u)));
     // Restore a session from the refresh cookie on page load.
     refreshSession().then((r) => {
       if (r) {
@@ -42,8 +48,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     () => ({
       user,
       status,
-      async login(email, password) {
-        const r = await api.post<{ accessToken: string; user: Me }>('/auth/login', { email, password });
+      async login(email, password, code) {
+        const r = await api.post<{ accessToken: string; user: Me }>('/auth/login', { email, password, ...(code && { code }) });
         tokenStore.set(r.accessToken);
         setUser(r.user);
         setStatus('authenticated');

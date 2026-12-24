@@ -4,7 +4,8 @@ import { JourneyCard } from '../company-drive/JourneyCard';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { LuBriefcase, LuCircleCheck, LuCircleX, LuDownload, LuExternalLink, LuLoaderCircle, LuMapPin, LuTrophy } from 'react-icons/lu';
+import { QRCodeSVG } from 'qrcode.react';
+import { LuBriefcase, LuCalendarPlus, LuCircleCheck, LuCircleX, LuCopy, LuDownload, LuExternalLink, LuLoaderCircle, LuMapPin, LuTrophy } from 'react-icons/lu';
 import { Button } from '@/components/ui/button';
 import { Field, Select } from '@/components/ui/form-controls';
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/primitives';
@@ -16,6 +17,10 @@ import { cn, formatDate, formatDateTime, humanize } from '@/lib/utils';
 import type { ProfileResponse } from '@/types/students';
 import type { FitResponse, Offer, Opportunity, OpportunityListItem } from '@/types/placements';
 import { RequirePerm } from '../organization/shared';
+import { DriveQuestions } from '../ask/AskPages';
+import { BondDetails } from './Bond';
+import { MyOfferReports, ReportOfferDialog } from './OfferReports';
+import { downloadCalendar } from './PlanPage';
 import { AppStatusBadge, EMPLOYMENT_LABEL, formatCtc, OfferStatusBadge, OutcomeBadge, STAGE_KIND_LABEL } from './common';
 
 // ───────────────────────── Opportunities ─────────────────────────
@@ -32,7 +37,7 @@ function OpportunitiesInner() {
   const items = (q.data ?? []).filter((o) => !onlyEligible || o.eligible);
   return (
     <>
-      <PageHeader title="Opportunities" description="Placement drives from your placement office. Eligibility is checked against your verified profile." actions={<Button variant="outline" asChild><Link to={path('/my-offers')}><LuTrophy /> My offers</Link></Button>} />
+      <PageHeader title="Opportunities" description="Placement drives from your placement office. Eligibility is checked against your verified profile." actions={<><Button variant="outline" onClick={() => downloadCalendar(orgId)}><LuCalendarPlus /> Save my dates</Button><Button variant="outline" asChild><Link to={path('/my-offers')}><LuTrophy /> My offers</Link></Button></>} />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
           <TabsList><TabsTrigger value="open">Open</TabsTrigger><TabsTrigger value="applied">My applications</TabsTrigger><TabsTrigger value="past">Past</TabsTrigger></TabsList>
@@ -55,6 +60,7 @@ function OpportunitiesInner() {
                 </div>
                 <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-sm">
                   <span>{formatCtc(o.ctcMinLpa, o.ctcMaxLpa, o.stipendMonthly)}</span>
+                  {Boolean(o.bondMonths) && <Badge tone="warning">Has a bond</Badge>}
                   {o.locations.length > 0 && <span className="inline-flex items-center gap-1 text-muted-foreground"><LuMapPin className="size-3.5" />{o.locations.join(', ')}</span>}
                 </div>
                 <div className={cn('mt-2 text-xs', o.deadlinePassed ? 'text-muted-foreground' : 'text-foreground')}>{o.applicationDeadline ? `${o.deadlinePassed ? 'Closed' : 'Apply by'} ${formatDateTime(o.applicationDeadline)}` : 'No deadline'}{o.application?.stage && ` · Current round: ${o.application.stage}`}</div>
@@ -103,6 +109,8 @@ function OpportunityInner() {
       />
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="space-y-5">
+          {app && ['APPLIED', 'IN_PROCESS'].includes(app.status) && <PlaceCard driveId={o.id} />}
+          {app?.closedReason && app.status === 'WITHDRAWN' && <p role="status" className="rounded-lg border border-warning/35 bg-warning/10 px-4 py-3 text-sm">{app.closedReason === 'OFFER_ACCEPTED' ? 'This application closed when you accepted an offer. If that offer is withdrawn, it opens again by itself.' : `The placement office took you out of this drive${app.closedNote ? `: ${app.closedNote}` : '.'}`}</p>}
           {app && <JourneyCard driveId={o.id} />}
           {app && <StudentTestsCard driveId={o.id} />}
           <SkillFitCard driveId={o.id} />
@@ -153,7 +161,13 @@ function OpportunityInner() {
                 { label: 'Venue', value: o.venue ?? '—' },
                 { label: 'Skills', value: o.requiredSkills.join(', ') || '—' },
               ]} />
+              <BondDetails b={o} />
             </CardContent>
+          </Card>
+          <DriveQuestions driveId={o.id} name={`${o.company.name}: ${o.title}`} />
+          <Card>
+            <CardHeader><CardTitle>Prepare for this company</CardTitle><CardDescription>Past rounds here, and what earlier students were asked.</CardDescription></CardHeader>
+            <CardContent className="pt-0"><Button size="sm" variant="outline" asChild><Link to={path(`/experiences/${o.company.id}`)}>See {o.company.name}’s history</Link></Button></CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle>{o.company.name}</CardTitle><CardDescription>{[o.company.industry, o.company.headquarters].filter(Boolean).join(' · ')}</CardDescription></CardHeader>
@@ -201,6 +215,22 @@ function OpportunityInner() {
   );
 }
 
+/** Where the student stands in the line on drive day. Asks again every 20 seconds while they are waiting. */
+function PlaceCard({ driveId }: { driveId: string }) {
+  const { orgId } = useOrg();
+  const q = useQuery({ queryKey: ['org', orgId, 'my-place', driveId], queryFn: () => api.get<{ place: { state: string; room: string | null; ahead: number | null } | null }>(`/orgs/${orgId}/opportunities/${driveId}/place`), refetchInterval: (s) => (['WAITING', 'CALLED'].includes(s.state.data?.place?.state ?? '') ? 20_000 : 60_000) });
+  const p = q.data?.place;
+  if (!p || !['WAITING', 'CALLED', 'IN_ROOM'].includes(p.state)) return null;
+  return (
+    <Card role="status" aria-live="polite" className={cn(p.state === 'CALLED' && 'border-primary bg-primary/5')}>
+      <CardContent className="py-5 text-center">
+        <div className="font-display text-2xl font-bold">{p.state === 'CALLED' ? `It’s your turn${p.room ? `: ${p.room}` : ''}` : p.state === 'IN_ROOM' ? 'Your interview is on' : p.ahead ? `${p.ahead} ahead of you` : 'You’re next'}</div>
+        {p.state === 'WAITING' && <p className="mt-1 text-sm text-muted-foreground">You’re marked as here. This updates by itself, so there is no need to stand in the corridor.</p>}
+      </CardContent>
+    </Card>
+  );
+}
+
 function ApplyDialog({ o, onClose, onDone }: { o: Opportunity; onClose: () => void; onDone: () => void }) {
   const { orgId, path } = useOrg();
   const profile = useQuery({ queryKey: ['org', orgId, 'students', 'me'], queryFn: () => api.get<ProfileResponse>(`/orgs/${orgId}/students/me`) });
@@ -217,9 +247,10 @@ function ApplyDialog({ o, onClose, onDone }: { o: Opportunity; onClose: () => vo
     <Dialog open onOpenChange={(v) => !v && onClose()}>
       <DialogContent>
         <DialogHeader><DialogTitle>Apply to {o.title}</DialogTitle><DialogDescription>{o.company.name}. The placement office sees your profile; the company sees only what the office releases to them.</DialogDescription></DialogHeader>
-        <DialogBody>
+        <DialogBody className="space-y-4">
+          <BondDetails b={o} />
           {profile.isLoading ? <p className="text-sm text-muted-foreground">Loading your résumés…</p> : missing ? (
-            <p className="text-sm">This drive needs a résumé. <Link className="text-primary hover:underline" to={path('/profile')}>Upload one on your profile</Link> first.</p>
+            <p className="text-sm">This drive needs a résumé. <Link className="text-primary hover:underline" to={path('/profile')}>Upload one, or make one from your profile</Link>, first.</p>
           ) : (
             <Field label={o.resumeRequired ? 'Résumé' : 'Résumé (optional)'} htmlFor="ap-res">
               <Select id="ap-res" value={resumeId} onChange={(e) => setResumeId(e.target.value)}>
@@ -246,51 +277,92 @@ function MyOffersInner() {
   const qc = useQueryClient();
   const key = ['org', orgId, 'my-offers'];
   const q = useQuery({ queryKey: key, queryFn: () => api.get<{ items: Offer[] }>(`/orgs/${orgId}/my-offers`).then((r) => r.items) });
+  const [sharing, setSharing] = useState<string | null>(null);
+  const [reporting, setReporting] = useState(false);
+  const [bondRead, setBondRead] = useState(false);
   const [respond, setRespond] = useState<{ offer: Offer; decision: 'ACCEPT' | 'DECLINE' } | null>(null);
   const m = useMutation({
-    mutationFn: () => api.post(`/orgs/${orgId}/my-offers/${respond!.offer.id}/respond`, { decision: respond!.decision }),
+    mutationFn: () => api.post<{ closed?: { offers: number; applications: number } }>(`/orgs/${orgId}/my-offers/${respond!.offer.id}/respond`, { decision: respond!.decision, ...(respond!.decision === 'ACCEPT' && bondRead ? { bondKey: respond!.offer.bondKey } : {}) }),
     onSuccess: () => { toast.success(respond?.decision === 'ACCEPT' ? 'Offer accepted. Congratulations!' : 'Offer declined'); setRespond(null); qc.invalidateQueries({ queryKey: key }); qc.invalidateQueries({ queryKey: ['org', orgId, 'opportunities'] }); },
-    onError: (e) => toast.error(errorMessage(e)),
+    // The offer may have changed on the server, so close it and show the fresh details.
+    onError: (e) => { toast.error(errorMessage(e)); setRespond(null); qc.invalidateQueries({ queryKey: key }); },
   });
+  const bondFirst = respond?.decision === 'ACCEPT' && Boolean(respond.offer.bondKey);
+  const start = (offer: Offer, decision: 'ACCEPT' | 'DECLINE') => { setBondRead(false); setRespond({ offer, decision }); };
   return (
     <>
-      <PageHeader title="My offers" description="Offers recorded by your placement office. Your placement policy may limit which drives you can apply to after accepting." />
-      {q.isLoading ? <Card><TableSkeleton rows={3} /></Card> : q.error ? <Card><ErrorState error={q.error} onRetry={q.refetch} /></Card> : !q.data?.length ? <Card><EmptyState icon={<LuTrophy />} title="No offers yet" description="When a company makes you an offer, it appears here." /></Card> : (
+      <PageHeader title="My offers" description="Offers recorded by your placement office. Before you accept, you’ll see what else it closes." actions={<Button variant="outline" onClick={() => setReporting(true)}>Report an offer</Button>} />
+      <MyOfferReports />
+      {q.isLoading ? <Card><TableSkeleton rows={3} /></Card> : q.error ? <Card><ErrorState error={q.error} onRetry={q.refetch} /></Card> : !q.data?.length ? <Card><EmptyState icon={<LuTrophy />} title="No offers yet" description="When a company makes you an offer, it appears here. Got one on your own? Use “Report an offer”." /></Card> : (
         <div className="grid gap-3 md:grid-cols-2">
           {q.data.map((o) => (
             <Card key={o.id} className="p-4">
               <div className="flex items-start justify-between gap-2">
-                <div><div className="font-semibold">{o.title}</div><div className="text-sm text-muted-foreground">{o.company.name}{o.drive ? ` · ${o.drive.title}` : ''}{o.isOffCampus ? ' · off-campus' : ''}</div></div>
+                <div><div className="font-semibold">{o.title}{o.kind === 'INTERNSHIP' && <Badge className="ml-2">Internship</Badge>}</div><div className="text-sm text-muted-foreground">{o.company.name}{o.drive ? ` · ${o.drive.title}` : ''}{o.isOffCampus ? ' · off-campus' : ''}</div></div>
                 <OfferStatusBadge status={o.status} />
               </div>
               <div className="mt-3 space-y-0.5 text-sm">
                 <div>{formatCtc(o.ctcLpa, null, o.stipendMonthly)}</div>
                 {o.location && <div className="text-muted-foreground">{o.location}</div>}
                 {o.joiningDate && <div className="text-muted-foreground">Joining {formatDate(o.joiningDate)}</div>}
+                {o.status === 'EXTENDED' && o.replyBy && <div className="font-medium text-warning">Reply by {formatDateTime(o.replyBy)}</div>}
+                {o.status === 'EXTENDED' && o.ifAccepted?.blockedBy && <div className="text-muted-foreground">You already hold a job with {o.ifAccepted.blockedBy}, and your college allows one per student. Talk to the placement office if you want to change.</div>}
+                {o.status === 'EXPIRED' && <div className="text-muted-foreground">The reply date passed. Ask the placement office if it can be reopened.</div>}
+                {o.closedReason && <div className="text-muted-foreground">{o.closedReason === 'OTHER_OFFER_ACCEPTED' ? 'Closed when you accepted another offer.' : o.closedReason}</div>}
+                <BondDetails b={o} className="mt-2" />
                 {o.notes && <p className="pt-1 text-muted-foreground">{o.notes}</p>}
               </div>
               <div className="mt-4 flex flex-wrap gap-2">
                 {o.offerLetter && <Button size="sm" variant="outline" onClick={() => files.download(`/orgs/${orgId}/files/${o.offerLetter!.id}/download`, o.offerLetter!.originalName).catch((e) => toast.error(errorMessage(e)))}><LuDownload /> Offer letter</Button>}
+                {['ACCEPTED', 'JOINED'].includes(o.status) && <Button size="sm" variant="outline" onClick={() => setSharing(o.id)}>Proof of offer</Button>}
                 {o.status === 'EXTENDED' && <>
-                  <Button size="sm" onClick={() => setRespond({ offer: o, decision: 'ACCEPT' })}>Accept</Button>
-                  <Button size="sm" variant="ghost" onClick={() => setRespond({ offer: o, decision: 'DECLINE' })}>Decline</Button>
+                  <Button size="sm" disabled={Boolean(o.ifAccepted?.blockedBy)} onClick={() => start(o, 'ACCEPT')}>Accept</Button>
+                  <Button size="sm" variant="ghost" onClick={() => start(o, 'DECLINE')}>Decline</Button>
                 </>}
               </div>
             </Card>
           ))}
         </div>
       )}
+      {sharing && q.data?.some((o) => o.id === sharing) && <ShareOfferDialog offer={q.data.find((o) => o.id === sharing)!} onClose={() => setSharing(null)} onChange={() => qc.invalidateQueries({ queryKey: key })} />}
+      {reporting && <ReportOfferDialog onClose={() => setReporting(false)} />}
+      <Dialog open={bondFirst} onOpenChange={(v) => !v && setRespond(null)}>
+        {bondFirst && <DialogContent>
+          <DialogHeader><DialogTitle>Accept the {respond!.offer.company.name} offer?</DialogTitle><DialogDescription>{closes(respond!.offer)}</DialogDescription></DialogHeader>
+          <DialogBody className="space-y-4"><BondDetails b={respond!.offer} /><label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-0.5 size-4" checked={bondRead} onChange={(e) => setBondRead(e.target.checked)} /> I have read the bond details and agree to them</label></DialogBody>
+          <DialogFooter><Button variant="outline" onClick={() => setRespond(null)}>Not now</Button><Button disabled={!bondRead} loading={m.isPending} onClick={() => m.mutate()}>Accept offer</Button></DialogFooter>
+        </DialogContent>}
+      </Dialog>
       <ConfirmDialog
-        open={Boolean(respond)}
+        open={Boolean(respond) && !bondFirst}
         onOpenChange={(v) => !v && setRespond(null)}
         title={respond?.decision === 'ACCEPT' ? `Accept the ${respond.offer.company.name} offer?` : `Decline the ${respond?.offer.company.name} offer?`}
-        description={respond?.decision === 'ACCEPT' ? 'Your placement office is told. Depending on its policy, this may stop you applying to other drives.' : 'This can’t be undone from the app. Talk to your placement office if you change your mind.'}
+        description={respond?.decision === 'ACCEPT' ? closes(respond.offer) : 'This can’t be undone from the app. Talk to your placement office if you change your mind.'}
         confirmLabel={respond?.decision === 'ACCEPT' ? 'Accept offer' : 'Decline offer'}
         destructive={respond?.decision === 'DECLINE'}
         loading={m.isPending}
         onConfirm={() => m.mutate()}
       />
     </>
+  );
+}
+
+const closes = (o: Offer) => {
+  const offers = o.ifAccepted?.offers ?? [], apps = o.ifAccepted?.applications ?? [];
+  if (!offers.length && !apps.length) return 'Your placement office is told. Nothing else you have open closes.';
+  return `Your college’s rules mean accepting also ${[offers.length && `declines ${offers.join(', ')}`, apps.length && `closes your application${apps.length === 1 ? '' : 's'} to ${apps.join(', ')}`].filter(Boolean).join(' and ')}. If this offer is later withdrawn, those applications open again.`;
+};
+
+function ShareOfferDialog({ offer, onClose, onChange }: { offer: Offer; onClose: () => void; onChange: () => void }) {
+  const { orgId } = useOrg();
+  const m = useMutation({ mutationFn: (on: boolean) => api.post(`/orgs/${orgId}/my-offers/${offer.id}/share`, { on }), onSuccess: onChange, onError: (e) => toast.error(errorMessage(e)) });
+  const link = offer.verifyCode ? `${location.origin}/verify-offer/${offer.verifyCode}` : null;
+  return (
+    <Dialog open onOpenChange={(v) => !v && onClose()}><DialogContent>
+      <DialogHeader><DialogTitle>Proof of your {offer.company.name} offer</DialogTitle><DialogDescription>Anyone with the link sees your name, department, the company, the role and the offer’s status. Pay and contact details are never shown.</DialogDescription></DialogHeader>
+      <DialogBody>{link ? <div className="flex flex-col items-center gap-3"><div className="rounded-lg bg-white p-3"><QRCodeSVG value={link} size={168} /></div><p className="break-all text-center text-xs text-muted-foreground">{link}</p><Button variant="outline" onClick={() => navigator.clipboard.writeText(link).then(() => toast.success('Link copied'), () => toast.error('Could not copy. Select the link and copy it.'))}><LuCopy /> Copy link</Button></div> : <p className="text-sm">Useful for a bank loan, a visa or a landlord. You can switch it off whenever you like.</p>}</DialogBody>
+      <DialogFooter><Button variant="outline" onClick={onClose}>Close</Button><Button variant={link ? 'destructive' : 'default'} loading={m.isPending} onClick={() => m.mutate(!link)}>{link ? 'Stop sharing' : 'Make a link'}</Button></DialogFooter>
+    </DialogContent></Dialog>
   );
 }
 

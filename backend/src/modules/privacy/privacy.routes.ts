@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { asyncHandler, cuidParam } from '../../lib/http.js';
-import { authenticate, authOf, requirePlatformAdmin } from '../../middleware/auth.js';
+import { authenticate, authenticateBeforeTerms, authOf, requirePlatformAdmin } from '../../middleware/auth.js';
 import { authLimiter } from '../../middleware/security.js';
 import { validate } from '../../middleware/validate.js';
 import { audit } from '../../services/audit.js';
@@ -9,7 +9,8 @@ import { LEGAL_VERSION, recordConsent } from './consent.js';
 import * as svc from './privacy.service.js';
 
 export const privacyRouter = Router();
-privacyRouter.use(authenticate);
+// Open before the terms are accepted: people keep their data rights even if they refuse.
+privacyRouter.use(authenticateBeforeTerms);
 
 privacyRouter.post('/consent', validate({ body: z.object({ acceptTerms: z.literal(true), isAdult: z.literal(true) }) }), asyncHandler(async (req, res) => {
   await recordConsent(authOf(req).userId, req);

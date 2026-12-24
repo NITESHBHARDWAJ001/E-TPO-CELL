@@ -2,7 +2,7 @@
  * Company shortlisting. Filters run on what the company already receives for released candidates;
  * nothing is recorded until the preview is confirmed, and students see nothing until the office publishes.
  */
-import { useMemo, useRef, useState, type ChangeEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -46,9 +46,9 @@ export function ShortlistPage() {
   const { rid = '', driveId = '' } = useParams();
   const qc = useQueryClient();
   const base = `/recruiter/${rid}/company-drive/drives/${driveId}`;
-  const driveKey = ['recruiter', rid, 'drive', driveId];
+  const driveKey = ['recruiter', rid, 'drive', driveId, 'all'];
   const criteriaKey = ['recruiter', rid, 'company-drive', driveId, 'criteria'];
-  const drive = useQuery({ queryKey: driveKey, queryFn: () => api.get<RecruiterDrive>(`/recruiter/${rid}/drives/${driveId}`) });
+  const drive = useQuery({ queryKey: driveKey, queryFn: () => api.get<RecruiterDrive>(`/recruiter/${rid}/drives/${driveId}`, { pageSize: 5000 }) });
   const saved = useQuery({ queryKey: criteriaKey, queryFn: () => api.get<{ items: { id: string; name: string; filters: Filters }[] }>(`${base}/criteria`), retry: false });
   const [chosenStage, setStage] = useState('');
   const [f, setF] = useState<Filters>({});
@@ -66,7 +66,9 @@ export function ShortlistPage() {
   const here = at(stageId);
   const test = useQuery({ queryKey: ['recruiter', rid, 'company-drive', driveId, 'test', stageId], queryFn: () => api.get<{ test: { id: string } | null; results: TestResult[] }>(`${base}/stages/${stageId}/test`), enabled: Boolean(stageId), retry: false });
   const scores = useMemo(() => new Map((test.data?.results ?? []).map((r) => [r.applicationId, r])), [test.data]);
+  const [rows, setRows] = useState(200);
   const shown = useMemo(() => here.filter((c) => matches(c, f) && (minScore === '' || (scores.get(c.id)?.percent ?? -1) >= Number(minScore))), [here, f, minScore, scores]);
+  useEffect(() => setRows(200), [f, minScore, stageId]);
   const uniq = <T,>(xs: (T | null | undefined)[]) => [...new Set(xs.filter((x): x is T => x != null))].sort();
   const departments = uniq(here.map((c) => c.department));
   const years = uniq(here.map((c) => c.graduationYear));
@@ -127,6 +129,7 @@ export function ShortlistPage() {
     <>
       <PageHeader eyebrow={<Link to={`/app/recruiter/${rid}/drives/${driveId}`} className="hover:underline">{d.title}</Link>} title="Shortlist candidates" description="Filter, tick and preview. The placement office publishes the result to students."
         actions={stageId && <Button variant="outline" asChild><Link to={`/app/recruiter/${rid}/drives/${driveId}/rounds/${stageId}/test`}>{test.data?.test ? 'Online test for this round' : 'Create an online test'}</Link></Button>} />
+      {d.totalShared > d.candidates.length && <div className="mb-5 rounded-lg border border-warning/35 bg-warning/10 px-4 py-3 text-sm">Showing the first {d.candidates.length} of {d.totalShared} shared candidates. Shortlisting handles up to 5,000 at a time, so ask the placement office to release candidates in batches.</div>}
       <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[280px_minmax(0,1fr)]">
         <Card className="self-start">
           <CardHeader><CardTitle>Filters</CardTitle></CardHeader>
@@ -193,13 +196,13 @@ export function ShortlistPage() {
             </div>
           </div>
           {!here.length ? <EmptyState icon={<LuUsers />} title="No candidates at this round" description="Candidates appear once the placement office releases them and earlier results are published." /> : !shown.length ? <EmptyState icon={<LuUsers />} title="No one matches these filters" /> : (
-            <Table>
+            <Table stack>
               <THead><TR>
                 <TH><Checkbox aria-label="Tick everyone shown" checked={shown.every((c) => picked.has(c.id))} onCheckedChange={(on) => setPicked((p) => { const n = new Set(p); shown.forEach((c) => (on === true ? n.add(c.id) : n.delete(c.id))); return n; })} /></TH>
                 <TH>Candidate</TH><TH>Academics</TH><TH>Skills</TH>{scores.size > 0 && <TH>Test</TH>}<TH>This round</TH>
               </TR></THead>
               <TBody>
-                {shown.map((c) => (
+                {shown.slice(0, rows).map((c) => (
                   <TR key={c.id}>
                     <TD><Checkbox aria-label={`Shortlist ${c.fullName}`} checked={picked.has(c.id)} onCheckedChange={(on) => toggle(c.id, on === true)} /></TD>
                     <TD className="font-medium">{c.fullName}<div className="text-xs font-normal text-muted-foreground">{[c.department, c.graduationYear].filter(Boolean).join(' · ')}</div></TD>
@@ -212,6 +215,7 @@ export function ShortlistPage() {
               </TBody>
             </Table>
           )}
+          {shown.length > rows && <div className="flex items-center justify-between border-t p-3 text-sm"><span>Showing {rows} of {shown.length}. Ticking everyone ticks all {shown.length}, not only these.</span><Button size="sm" variant="outline" onClick={() => setRows(rows + 200)}>Show 200 more</Button></div>}
           <div className="flex flex-wrap items-center gap-2 border-t p-3">
             <span className="text-sm">Everyone else at this round:</span>
             <Select className="h-9 w-48" aria-label="Everyone else" value={others} onChange={(e) => setOthers(e.target.value as Others)}>

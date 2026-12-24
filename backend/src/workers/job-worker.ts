@@ -11,6 +11,8 @@ import { CODE_JOB, evaluateCodingAnswer, finaliseExpired } from '../modules/asse
 
 import { purgeCaptures } from '../modules/company-drive/proctor.service.js';
 import { PUSH_JOB } from '../services/notify.js';
+import { expireOffers } from '../modules/placements/offer-rules.js';
+import { recordError } from '../services/errors-log.js';
 import { runReminders } from '../services/reminders.js';
 import { pushToUsers } from '../services/push.js';
 
@@ -56,11 +58,12 @@ async function loop() {
         await finaliseExpired();
         await finaliseInterviews(); // close timed-out mock interviews and write their feedback
         await purgeCaptures(); // company test photos past their retention date
+        await expireOffers(); // unanswered offers past their reply date
         lastSweep = Date.now();
       }
       if (Date.now() - lastReminders > 5 * 60_000) {
         const c = await runReminders();
-        if (c.interviews + c.deadlines + c.tasks) logger.info(c, 'Reminders sent');
+        if (c.interviews + c.deadlines + c.tasks + c.offers) logger.info(c, 'Reminders sent');
         await prisma.reminderLog.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 86_400_000) } } });
         lastReminders = Date.now();
       }
@@ -68,6 +71,7 @@ async function loop() {
       if (n === 0) await new Promise((r) => setTimeout(r, POLL_MS));
     } catch (err) {
       logger.error({ err }, 'Worker loop error');
+      if (err instanceof Error) await recordError({ source: 'WORKER', message: err.message, stack: err.stack });
       await new Promise((r) => setTimeout(r, POLL_MS));
     }
   }

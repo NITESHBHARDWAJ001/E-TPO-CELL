@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/overlays';
@@ -9,6 +10,7 @@ import { useAuth } from '@/lib/auth';
 /** Asks existing accounts (and everyone after a material change) to accept the current terms. Cannot be dismissed. */
 export function ConsentGate() {
   const { user, reload, logout } = useAuth();
+  const qc = useQueryClient();
   const [accept, setAccept] = useState(false);
   const [adult, setAdult] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -16,7 +18,7 @@ export function ConsentGate() {
 
   const submit = async () => {
     setBusy(true);
-    try { await api.post('/privacy/consent', { acceptTerms: true, isAdult: true }); await reload(); }
+    try { await api.post('/privacy/consent', { acceptTerms: true, isAdult: true }); await reload(); void qc.invalidateQueries(); }
     catch (e) { toast.error(errorMessage(e)); }
     finally { setBusy(false); }
   };

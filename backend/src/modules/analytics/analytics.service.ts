@@ -1,23 +1,24 @@
 /**
  * Analytics: aggregates only, never student-level rows. Visibility follows the caller's scope:
  * organisation-wide analytics sees everyone; department analytics sees only students in the caller's departments/batches.
- * "Placed" counts distinct students with a live offer; total offers are reported separately.
+ * What "placed" means is defined once, in placements/figures.ts. With a season or batch chosen, graduates of it are included.
  */
 import { z } from 'zod';
 import type { Prisma } from '@prisma/client';
 import { prisma } from '../../lib/prisma.js';
 import { forbidden } from '../../lib/errors.js';
 import { membershipScopeWhere, type OrgContext } from '../../rbac/context.js';
-import { LIVE_OFFER_STATUSES } from '../placements/facts.js';
+import { notFound } from '../../lib/errors.js';
+import { cohortWhere, pct, placementFigures, round } from '../placements/figures.js';
+import { cached } from '../../lib/ttl-cache.js';
 
 export const filterQuery = z.object({
   batchId: z.string().max(40).optional(),
   departmentId: z.string().max(40).optional(),
+  seasonId: z.string().max(40).optional(),
 });
 export type Filters = z.infer<typeof filterQuery>;
 
-const round = (n: number, d = 1) => Math.round(n * 10 ** d) / 10 ** d;
-const pct = (a: number, b: number) => (b ? round((a / b) * 100) : null);
 
 function scope(ctx: OrgContext) {
   const org = membershipScopeWhere(ctx, 'analytics.view.organization');
@@ -27,87 +28,79 @@ function scope(ctx: OrgContext) {
   throw forbidden();
 }
 
-const ACTIVE_STUDENT: Prisma.OrganizationMembershipWhereInput = { userType: 'STUDENT_ALUMNI', status: 'ACTIVE', roles: { some: { revokedAt: null, role: { key: 'STUDENT' } } } };
+/** Figures may be up to 30 seconds old; the same person asking again, or many people in the same scope, share one computation. */
+export function report(ctx: OrgContext, f: Filters) {
+  return cached(`analytics:${ctx.organizationId}:${ctx.userId}:${f.batchId ?? ''}:${f.departmentId ?? ''}:${f.seasonId ?? ''}`, 30_000, () => buildReport(ctx, f));
+}
 
-export async function report(ctx: OrgContext, f: Filters) {
+async function buildReport(ctx: OrgContext, f: Filters) {
   const sc = scope(ctx);
   const extra: Prisma.OrganizationMembershipWhereInput[] = [];
-  if (f.batchId) extra.push({ batchId: f.batchId });
+  const season = f.seasonId ? await prisma.placementSeason.findFirst({ where: { id: f.seasonId, organizationId: ctx.organizationId } }) : null;
+  if (f.seasonId && !season) throw notFound('Season');
   if (f.departmentId) extra.push({ departmentId: f.departmentId });
-  const studentWhere: Prisma.OrganizationMembershipWhereInput = { AND: [sc.where, ACTIVE_STUDENT, ...extra] };
-  const inScope: Prisma.OrganizationMembershipWhereInput = { AND: [sc.where, ...extra] };
+  const studentWhere: Prisma.OrganizationMembershipWhereInput = { AND: [sc.where, cohortWhere({ batchId: f.batchId, years: season?.graduationYears }), ...extra] };
   const orgId = ctx.organizationId;
 
-  const [students, offers, apps, profiles, assignees, attempts, enrolments, interviews] = await Promise.all([
-    prisma.organizationMembership.findMany({ where: studentWhere, select: { id: true, departmentId: true, batchId: true, department: { select: { code: true } }, batch: { select: { name: true } } } }),
-    prisma.offer.findMany({ where: { organizationId: orgId, status: { in: LIVE_OFFER_STATUSES }, membership: inScope }, select: { membershipId: true, ctcLpa: true, status: true, isOffCampus: true, company: { select: { id: true, name: true } }, membership: { select: { departmentId: true, department: { select: { code: true } }, batch: { select: { name: true } } } } } }),
-    prisma.driveApplication.findMany({ where: { drive: { organizationId: orgId }, membership: inScope }, select: { status: true, membershipId: true } }),
-    prisma.studentProfile.findMany({ where: { organizationId: orgId, deletedAt: null, membership: studentWhere }, select: { completeness: true, verificationStatus: true, skills: { select: { name: true } } } }),
-    prisma.taskAssignee.findMany({ where: { task: { organizationId: orgId }, membership: studentWhere }, select: { status: true } }),
-    prisma.assessmentAttempt.findMany({ where: { organizationId: orgId, status: { in: ['SUBMITTED', 'AUTO_SUBMITTED'] }, membership: studentWhere }, select: { percent: true, passed: true, membershipId: true } }),
-    prisma.pathEnrollment.findMany({ where: { path: { organizationId: orgId }, membership: studentWhere }, select: { membershipId: true } }),
-    prisma.interviewSession.findMany({ where: { organizationId: orgId, status: 'COMPLETED', membership: studentWhere }, select: { overallScore: true } }),
+  // Counting happens in the database. Only offers (a small table) are loaded as rows.
+  const profWhere: Prisma.StudentProfileWhereInput = { organizationId: orgId, deletedAt: null, membership: studentWhere };
+  const attemptWhere: Prisma.AssessmentAttemptWhereInput = { organizationId: orgId, status: { in: ['SUBMITTED', 'AUTO_SUBMITTED'] }, membership: studentWhere };
+  const appWhere: Prisma.DriveApplicationWhereInput = { drive: { organizationId: orgId }, membership: studentWhere };
+  const enrolWhere: Prisma.PathEnrollmentWhereInput = { path: { organizationId: orgId }, membership: studentWhere };
+  const taskWhere: Prisma.TaskAssigneeWhereInput = { task: { organizationId: orgId }, membership: studentWhere };
+  const ivWhere: Prisma.InterviewSessionWhereInput = { organizationId: orgId, status: 'COMPLETED', membership: studentWhere };
+  const [figures, appStatus, appPeople, profAgg, completeness, verificationGroups, skillRows, taskGroups, attemptAgg, attemptPassed, attemptPeople, enrolCount, enrolPeople, ivAgg] = await Promise.all([
+    placementFigures(orgId, studentWhere),
+    prisma.driveApplication.groupBy({ by: ['status'], where: appWhere, _count: { _all: true } }),
+    prisma.driveApplication.groupBy({ by: ['membershipId'], where: appWhere }),
+    prisma.studentProfile.aggregate({ where: profWhere, _count: { _all: true }, _avg: { completeness: true } }),
+    Promise.all([[0, 40], [40, 70], [70, 101]].map(([lo, hi]) => prisma.studentProfile.count({ where: { ...profWhere, completeness: { gte: lo!, lt: hi! } } }))),
+    prisma.studentProfile.groupBy({ by: ['verificationStatus'], where: profWhere, _count: { _all: true } }),
+    // distinct students per skill, case-insensitive; the top ten are all the report shows
+    prisma.studentSkill.groupBy({ by: ['name'], where: { profile: profWhere }, _count: { _all: true }, orderBy: { _count: { name: 'desc' } }, take: 200 }),
+    prisma.taskAssignee.groupBy({ by: ['status'], where: taskWhere, _count: { _all: true } }),
+    prisma.assessmentAttempt.aggregate({ where: attemptWhere, _count: { _all: true }, _avg: { percent: true } }),
+    prisma.assessmentAttempt.groupBy({ by: ['passed'], where: { ...attemptWhere, passed: { not: null } }, _count: { _all: true } }),
+    prisma.assessmentAttempt.groupBy({ by: ['membershipId'], where: attemptWhere }),
+    prisma.pathEnrollment.count({ where: enrolWhere }),
+    prisma.pathEnrollment.groupBy({ by: ['membershipId'], where: enrolWhere }),
+    prisma.interviewSession.aggregate({ where: ivWhere, _count: { _all: true }, _avg: { overallScore: true } }),
   ]);
-
-  // ── Placement
-  const placedIds = new Set(offers.map((o) => o.membershipId));
-  const ctcs = offers.map((o) => o.ctcLpa).filter((v): v is number => v != null).sort((a, b) => a - b);
-  const median = ctcs.length ? (ctcs.length % 2 ? ctcs[(ctcs.length - 1) / 2]! : (ctcs[ctcs.length / 2 - 1]! + ctcs[ctcs.length / 2]!) / 2) : null;
-  const group = <K extends string>(keyOf: (s: (typeof students)[number]) => K, offerKey: (o: (typeof offers)[number]) => K) => {
-    const m = new Map<K, { students: number; placed: Set<string>; offers: number }>();
-    const get = (k: K) => { let e = m.get(k); if (!e) { e = { students: 0, placed: new Set(), offers: 0 }; m.set(k, e); } return e; };
-    for (const s of students) get(keyOf(s)).students++;
-    for (const o of offers) { const e = get(offerKey(o)); e.offers++; e.placed.add(o.membershipId); }
-    return [...m.entries()].map(([name, e]) => ({ name, students: e.students, placed: e.placed.size, offers: e.offers, rate: pct(e.placed.size, e.students) })).sort((a, b) => a.name.localeCompare(b.name));
-  };
-  const byDepartment = group((s) => s.department?.code ?? 'No department', (o) => o.membership.department?.code ?? 'No department');
-  const byBatch = group((s) => s.batch?.name ?? 'No batch', (o) => o.membership.batch?.name ?? 'No batch');
-  const recruiters = new Map<string, { name: string; offers: number; placed: Set<string> }>();
-  for (const o of offers) { const e = recruiters.get(o.company.id) ?? { name: o.company.name, offers: 0, placed: new Set() }; e.offers++; e.placed.add(o.membershipId); recruiters.set(o.company.id, e); }
-  const bands = [['Below 4 LPA', 0, 4], ['4 to 8 LPA', 4, 8], ['8 to 12 LPA', 8, 12], ['12 to 20 LPA', 12, 20], ['20 LPA and above', 20, Infinity]] as const;
-
   // ── Funnel
-  const statusCount = (s: string) => apps.filter((a) => a.status === s).length;
+  const statusCount = (st: string) => appStatus.find((a) => a.status === st)?._count._all ?? 0;
   const funnel = ['APPLIED', 'IN_PROCESS', 'SELECTED', 'REJECTED', 'WITHDRAWN'].map((status) => ({ status, count: statusCount(status) }));
+  const applications = appStatus.reduce((n, a) => n + a._count._all, 0);
 
   // ── Readiness
   const skills = new Map<string, number>();
-  for (const p of profiles) for (const n of new Set(p.skills.map((s) => s.name.trim().toLowerCase()))) skills.set(n, (skills.get(n) ?? 0) + 1);
-  const buckets = [['Under 40%', 0, 40], ['40 to 69%', 40, 70], ['70% and above', 70, 101]] as const;
-  const verification = ['DRAFT', 'SUBMITTED', 'VERIFIED', 'CHANGES_REQUESTED'].map((status) => ({ status, count: profiles.filter((p) => p.verificationStatus === status).length }));
+  for (const r of skillRows) { const k = r.name.trim().toLowerCase(); skills.set(k, (skills.get(k) ?? 0) + r._count._all); }
+  const buckets = ['Under 40%', '40 to 69%', '70% and above'];
+  const verification = ['DRAFT', 'SUBMITTED', 'VERIFIED', 'CHANGES_REQUESTED'].map((status) => ({ status, count: verificationGroups.find((v) => v.verificationStatus === status)?._count._all ?? 0 }));
 
   // ── Engagement
-  const done = assignees.filter((a) => a.status === 'COMPLETED').length;
-  const scored = attempts.map((a) => a.percent).filter((v): v is number => v != null);
-  const gradedAttempts = attempts.filter((a) => a.passed != null);
-  const iv = interviews.map((i) => i.overallScore).filter((v): v is number => v != null);
+  const assigned = taskGroups.reduce((n, t) => n + t._count._all, 0);
+  const done = taskGroups.find((t) => t.status === 'COMPLETED')?._count._all ?? 0;
+  const gradedTotal = attemptPassed.reduce((n, g) => n + g._count._all, 0);
+  const gradedPassed = attemptPassed.find((g) => g.passed === true)?._count._all ?? 0;
 
   const out: Record<string, unknown> = {
     level: sc.level,
     generatedAt: new Date().toISOString(),
     filters: f,
-    placement: {
-      students: students.length, uniquePlaced: placedIds.size, totalOffers: offers.length, placementRate: pct(placedIds.size, students.length),
-      multipleOfferStudents: [...placedIds].filter((m) => offers.filter((o) => o.membershipId === m).length > 1).length,
-      offCampusOffers: offers.filter((o) => o.isOffCampus).length,
-      highestCtcLpa: ctcs.length ? ctcs[ctcs.length - 1] : null, averageCtcLpa: ctcs.length ? round(ctcs.reduce((a, b) => a + b, 0) / ctcs.length, 2) : null, medianCtcLpa: median,
-      byDepartment, byBatch,
-      topRecruiters: [...recruiters.values()].map((r) => ({ name: r.name, offers: r.offers, students: r.placed.size })).sort((a, b) => b.offers - a.offers || a.name.localeCompare(b.name)).slice(0, 10),
-      ctcBands: bands.map(([label, lo, hi]) => ({ label, offers: ctcs.filter((c) => c >= lo && c < hi).length })),
-    },
-    funnel: { applications: apps.length, studentsApplied: new Set(apps.map((a) => a.membershipId)).size, byStatus: funnel },
+    placement: { ...figures, topRecruiters: figures.topRecruiters.slice(0, 10) },
+    funnel: { applications, studentsApplied: appPeople.length, byStatus: funnel },
     readiness: {
-      profiles: profiles.length,
-      averageCompleteness: profiles.length ? round(profiles.reduce((t, p) => t + p.completeness, 0) / profiles.length) : null,
-      completeness: buckets.map(([label, lo, hi]) => ({ label, students: profiles.filter((p) => p.completeness >= lo && p.completeness < hi).length })),
+      profiles: profAgg._count._all,
+      averageCompleteness: profAgg._count._all ? round(profAgg._avg.completeness ?? 0) : null,
+      completeness: buckets.map((label, i) => ({ label, students: completeness[i]! })),
       verification,
       topSkills: [...skills.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 10).map(([name, students]) => ({ name, students })),
     },
     engagement: {
-      tasks: { assigned: assignees.length, completed: done, completionRate: pct(done, assignees.length) },
-      assessments: { attempts: attempts.length, studentsAttempted: new Set(attempts.map((a) => a.membershipId)).size, averagePercent: scored.length ? round(scored.reduce((a, b) => a + b, 0) / scored.length) : null, passRate: pct(gradedAttempts.filter((a) => a.passed).length, gradedAttempts.length) },
-      programmes: { enrolments: enrolments.length, studentsEnrolled: new Set(enrolments.map((e) => e.membershipId)).size },
-      mockInterviews: { completed: interviews.length, averageScore: iv.length ? round(iv.reduce((a, b) => a + b, 0) / iv.length) : null },
+      tasks: { assigned, completed: done, completionRate: pct(done, assigned) },
+      assessments: { attempts: attemptAgg._count._all, studentsAttempted: attemptPeople.length, averagePercent: attemptAgg._avg.percent != null ? round(attemptAgg._avg.percent) : null, passRate: pct(gradedPassed, gradedTotal) },
+      programmes: { enrolments: enrolCount, studentsEnrolled: enrolPeople.length },
+      mockInterviews: { completed: ivAgg._count._all, averageScore: ivAgg._avg.overallScore != null ? round(ivAgg._avg.overallScore) : null },
     },
   };
 

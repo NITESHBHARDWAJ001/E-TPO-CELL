@@ -254,20 +254,20 @@ describe.skipIf(!hasDb)('Phase 3: CRM, drives, eligibility, results, recruiters,
 
     let stats = await api().get(`${base()}/placements/stats`).set(bearer(admin));
     expect(stats.body.totalOffers).toBe(2);
-    expect(stats.body.uniquePlaced).toBe(1);
+    expect(stats.body).toMatchObject({ offeredStudents: 1, uniquePlaced: 0 }); // offered is not placed
 
     // HOD of Mechanical sees none of the CSE offers
     expect((await api().get(`${base()}/offers`).set(bearer(hodMe))).body.total).toBe(0);
     expect((await api().get(`${base()}/offers`).set(bearer(admin))).body.total).toBe(2);
 
     // Student declines the off-campus offer → it no longer counts
-    expect((await api().post(`${base()}/my-offers/${o2.body.id}/respond`).set(bearer(S.top!.token)).send({ decision: 'DECLINE' })).status).toBe(204);
+    expect((await api().post(`${base()}/my-offers/${o2.body.id}/respond`).set(bearer(S.top!.token)).send({ decision: 'DECLINE' })).status).toBe(200);
     expect((await api().post(`${base()}/my-offers/${o2.body.id}/respond`).set(bearer(S.top!.token)).send({ decision: 'ACCEPT' })).status).toBe(409);
     // Another student cannot respond to it
     expect((await api().post(`${base()}/my-offers/${o1.body.id}/respond`).set(bearer(S.low!.token)).send({ decision: 'ACCEPT' })).status).toBe(404);
     stats = await api().get(`${base()}/placements/stats`).set(bearer(admin));
     expect(stats.body.totalOffers).toBe(1);
-    expect(stats.body.uniquePlaced).toBe(1);
+    expect(stats.body).toMatchObject({ offeredStudents: 1, uniquePlaced: 0 });
 
     const recruiterOffers = await api().get(`/api/recruiter/${recruiterId}/offers`).set(bearer(recruiterTok));
     expect(recruiterOffers.body.items).toHaveLength(1);

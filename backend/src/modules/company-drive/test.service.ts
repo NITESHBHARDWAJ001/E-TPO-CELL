@@ -87,13 +87,19 @@ async function finaliseExpired(testId: string) {
   for (const s of stale) await finalise(s.id, 'AUTO_SUBMITTED');
 }
 
+/** Results screens show this many attempts, best first. */
+const RESULT_ROWS = 1000;
+
 async function results(testId: string) {
   await finaliseExpired(testId);
   const attempts = await prisma.companyTestAttempt.findMany({
     where: { testId },
-    include: { application: { select: { membership: { select: { user: { select: { fullName: true } } } } } }, events: { orderBy: { at: 'asc' }, select: { kind: true, at: true } }, captures: { select: { kind: true } } },
+    include: { application: { select: { membership: { select: { user: { select: { fullName: true } } } } } }, events: { orderBy: { at: 'asc' }, select: { kind: true, at: true } } },
     orderBy: [{ percent: { sort: 'desc', nulls: 'last' } }, { startedAt: 'asc' }],
+    take: RESULT_ROWS, // best 1,000 shown; the photo rows are counted in the database below, not loaded
   });
+  const photoCounts = await prisma.companyTestCapture.groupBy({ by: ['attemptId', 'kind'], where: { attemptId: { in: attempts.map((a) => a.id) } }, _count: { _all: true } });
+  const photoOf = (id: string, kind: string) => photoCounts.find((c) => c.attemptId === id && c.kind === kind)?._count._all ?? 0;
   return attempts.map((a) => ({
     id: a.id,
     applicationId: a.applicationId,
@@ -106,7 +112,7 @@ async function results(testId: string) {
     percent: a.percent,
     flags: a.events.reduce<Record<string, number>>((n, e) => ({ ...n, [e.kind]: (n[e.kind] ?? 0) + 1 }), {}),
     events: a.events,
-    photos: a.captureConsentAt ? { camera: a.captures.filter((c) => c.kind === 'CAMERA').length, screen: a.captures.filter((c) => c.kind === 'SCREEN').length } : null,
+    photos: a.captureConsentAt ? { camera: photoOf(a.id, 'CAMERA'), screen: photoOf(a.id, 'SCREEN') } : null,
     holdEvidence: a.holdEvidence,
   }));
 }
@@ -171,21 +177,35 @@ export async function staffTest(ctx: OrgContext, testId: string) {
   return t;
 }
 
-export async function staffList(ctx: OrgContext, driveId: string) {
+export async function staffList(ctx: OrgContext, driveId: string, search?: string) {
   assertStaff(ctx);
   if (!(await isEnabled(ctx.organizationId))) throw notFound('Company drive add-on');
   await loadDrive(ctx, driveId);
   const tests = await prisma.companyTest.findMany({ where: { driveId, status: { not: 'DRAFT' } }, include: { exemptions: { select: { applicationId: true, reason: true } } } });
   const stages = await prisma.recruitmentStage.findMany({ where: { driveId }, select: { id: true, name: true } });
-  // For a STANDARD test the office can let a candidate sit it without photos.
-  const waiting = await prisma.driveApplication.findMany({ where: { driveId, status: { in: ['APPLIED', 'IN_PROCESS'] }, releasedToRecruiterAt: { not: null } }, select: { id: true, currentStageId: true, membership: { select: { user: { select: { fullName: true } } } } } });
+  // For a STANDARD test the office can let a candidate sit it without photos. A round can hold thousands of
+  // candidates, so only the first 100 matching the search are sent, with the total.
+  const waitingWhere = (stageId: string): Prisma.DriveApplicationWhereInput => ({
+    driveId, currentStageId: stageId, status: { in: ['APPLIED', 'IN_PROCESS'] }, releasedToRecruiterAt: { not: null },
+    ...(search && { membership: { user: { fullName: { contains: search, mode: 'insensitive' } } } }),
+  });
   return {
-    items: await Promise.all(tests.map(async (t) => ({
-      ...t,
-      stageName: stages.find((s) => s.id === t.stageId)?.name ?? '',
-      results: await results(t.id),
-      candidates: t.level === 'STANDARD' ? waiting.filter((a) => a.currentStageId === t.stageId).map((a) => ({ applicationId: a.id, name: a.membership.user.fullName })) : [],
-    }))),
+    items: await Promise.all(tests.map(async (t) => {
+      const standard = t.level === 'STANDARD';
+      const [rows, candidateCount] = standard
+        ? await Promise.all([
+            prisma.driveApplication.findMany({ where: waitingWhere(t.stageId), select: { id: true, membership: { select: { user: { select: { fullName: true } } } } }, orderBy: [{ membership: { user: { fullName: 'asc' } } }, { id: 'asc' }], take: 100 }),
+            prisma.driveApplication.count({ where: waitingWhere(t.stageId) }),
+          ])
+        : [[], 0];
+      return {
+        ...t,
+        stageName: stages.find((s) => s.id === t.stageId)?.name ?? '',
+        results: await results(t.id),
+        candidates: rows.map((a) => ({ applicationId: a.id, name: a.membership.user.fullName })),
+        candidateCount,
+      };
+    })),
   };
 }
 

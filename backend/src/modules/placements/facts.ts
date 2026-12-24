@@ -4,6 +4,8 @@ import { prisma } from '../../lib/prisma.js';
 import { eligibilityRules, type EligibilityRule, type NameLookup, type StudentFacts } from './eligibility.js';
 
 export const LIVE_OFFER_STATUSES = ['EXTENDED', 'ACCEPTED', 'JOINED'];
+/** A student counts as placed once they have said yes, not when an offer is sent. */
+export const PLACED_STATUSES = ['ACCEPTED', 'JOINED'];
 
 const factsSelect = {
   id: true,
@@ -19,14 +21,39 @@ const factsSelect = {
       diplomaPercent: true,
       gapYears: true,
       verificationStatus: true,
+      officialActiveBacklogs: true,
+      officialTotalBacklogs: true,
+      careerPath: true,
+      placementBlockedAt: true,
+      placementBlockedUntil: true,
+      placementBlockReason: true,
       skills: { select: { name: true } },
       backlogs: { select: { cleared: true } },
     },
   },
-  offers: { where: { status: { in: LIVE_OFFER_STATUSES } }, select: { ctcLpa: true, status: true } },
+  offers: { where: { status: { in: LIVE_OFFER_STATUSES }, kind: 'JOB' }, select: { ctcLpa: true, status: true } },
 } satisfies Prisma.OrganizationMembershipSelect;
 
+/** Parts of a student's record the rules in play actually read; the rest is not loaded. */
+export interface FactNeeds { skills: boolean; backlogs: boolean; offers: boolean }
+const ALL_FACTS: FactNeeds = { skills: true, backlogs: true, offers: true };
+
+function selectFor(n: FactNeeds): typeof factsSelect {
+  return {
+    ...factsSelect,
+    studentProfile: { select: { ...factsSelect.studentProfile.select, skills: n.skills ? factsSelect.studentProfile.select.skills : (false as unknown as typeof factsSelect.studentProfile.select.skills), backlogs: n.backlogs ? factsSelect.studentProfile.select.backlogs : (false as unknown as typeof factsSelect.studentProfile.select.backlogs) } },
+    offers: n.offers ? factsSelect.offers : (false as unknown as typeof factsSelect.offers),
+  };
+}
+
 type FactsRow = Prisma.OrganizationMembershipGetPayload<{ select: typeof factsSelect }>;
+
+/** The college's own count wins over what the student typed. */
+export const activeBacklogs = (p: { officialActiveBacklogs: number | null; backlogs?: { cleared: boolean }[] } | null | undefined) =>
+  p?.officialActiveBacklogs ?? p?.backlogs?.filter((b) => !b.cleared).length ?? 0;
+
+export const isBlocked = (p: { placementBlockedAt: Date | null; placementBlockedUntil: Date | null }, now = new Date()) =>
+  Boolean(p.placementBlockedAt && (!p.placementBlockedUntil || p.placementBlockedUntil > now));
 
 function toFacts(m: FactsRow): StudentFacts {
   const p = m.studentProfile;
@@ -40,17 +67,19 @@ function toFacts(m: FactsRow): StudentFacts {
     tenthPercent: p?.tenthPercent ?? null,
     twelfthPercent: twelfth.length ? Math.max(...twelfth) : null,
     gapYears: p?.gapYears ?? 0,
-    activeBacklogs: p?.backlogs.filter((b) => !b.cleared).length ?? 0,
-    totalBacklogs: p?.backlogs.length ?? 0,
-    skills: p?.skills.map((s) => s.name.toLowerCase()) ?? [],
+    activeBacklogs: activeBacklogs(p),
+    totalBacklogs: p?.officialTotalBacklogs ?? p?.backlogs?.length ?? 0,
+    skills: p?.skills?.map((s) => s.name.toLowerCase()) ?? [],
     verified: p?.verificationStatus === 'VERIFIED',
     hasProfile: Boolean(p),
-    liveOffers: m.offers,
+    liveOffers: m.offers ?? [],
+    careerPath: p?.careerPath ?? 'SEEKING',
+    block: p && isBlocked(p) ? { reason: p.placementBlockReason ?? 'contact the office', until: p.placementBlockedUntil } : null,
   };
 }
 
 /** Facts for every ACTIVE student (STUDENT role) matching `where`. */
-export async function loadStudentFacts(organizationId: string, where: Prisma.OrganizationMembershipWhereInput = {}) {
+export async function loadStudentFacts(organizationId: string, where: Prisma.OrganizationMembershipWhereInput = {}, needs: FactNeeds = ALL_FACTS) {
   const rows = await prisma.organizationMembership.findMany({
     where: {
       AND: [
@@ -64,7 +93,7 @@ export async function loadStudentFacts(organizationId: string, where: Prisma.Org
         },
       ],
     },
-    select: factsSelect,
+    select: selectFor(needs),
   });
   return rows.map(toFacts);
 }
@@ -77,7 +106,16 @@ export async function loadOneStudentFacts(organizationId: string, membershipId: 
 export async function policyRules(organizationId: string): Promise<EligibilityRule[]> {
   const p = await prisma.placementPolicy.findUnique({ where: { organizationId } });
   const parsed = eligibilityRules.safeParse(p?.rules ?? []);
-  return parsed.success ? parsed.data : [];
+  const rules = parsed.success ? parsed.data : [];
+  const one = oneJobRule(p);
+  return one ? [one, ...rules] : rules;
+}
+
+/** The college's "one job per student" setting as an eligibility rule, or null when it is off. */
+export function oneJobRule(p: { acceptRule: string; upgradeMinPercent: number | null; upgradeMinCtcLpa: number | null } | null): Extract<EligibilityRule, { type: 'ONE_JOB' }> | null {
+  if (!p || p.acceptRule === 'NONE') return null;
+  if (p.acceptRule === 'ONE_JOB') return { type: 'ONE_JOB' };
+  return { type: 'ONE_JOB', ...(p.upgradeMinPercent != null && { minIncreasePercent: p.upgradeMinPercent }), ...(p.upgradeMinCtcLpa != null && { minCtcLpa: p.upgradeMinCtcLpa }) };
 }
 
 export function parseRules(json: unknown): EligibilityRule[] {

@@ -1,3 +1,4 @@
+import type { Bond } from '@/modules/placements/Bond';
 import type { OfferStatus } from '@/types/placements';
 
 export type ProposalStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
@@ -8,7 +9,7 @@ export const PROPOSAL_STATUS: Record<ProposalStatus, string> = {
   REJECTED: 'Not recorded',
 };
 
-interface Terms {
+interface Terms extends Bond {
   title: string;
   ctcLpa: number | null;
   stipendMonthly: number | null;

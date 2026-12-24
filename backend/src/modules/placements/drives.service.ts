@@ -2,6 +2,8 @@
  * Placement drives (staff side): CRUD, stages, publication, eligible-student lists,
  * the organization placement policy and placement statistics.
  */
+import { cached } from '../../lib/ttl-cache.js';
+import { BOND_KEYS, bondChanged, bondOrder, bondOrderMessage, pickBond } from './bond.js';
 import type { Request } from 'express';
 import type { Prisma } from '@prisma/client';
 import type { z } from 'zod';
@@ -11,10 +13,14 @@ import { paged } from '../../lib/http.js';
 import { audit } from '../../services/audit.js';
 import { notify } from '../../services/notify.js';
 import { membershipScopeWhere, type OrgContext } from '../../rbac/context.js';
-import { driveCtc, evaluateEligibility, type EligibilityRule } from './eligibility.js';
+import { driveFacts, evaluateEligibility, type EligibilityRule } from './eligibility.js';
 import { LIVE_OFFER_STATUSES, loadStudentFacts, nameLookup, parseRules, policyRules } from './facts.js';
+import { cohortWhere, placementFigures } from './figures.js';
+import { currentSeason, loadSeason } from './seasons.service.js';
+import { formatInZone, orgZone } from '../../lib/time.js';
 import type {
   createDriveBody,
+  policyBody,
   driveListQuery,
   eligibilityListQuery,
   eligibilityPreviewBody,
@@ -65,6 +71,7 @@ export async function listDrives(ctx: OrgContext, q: z.infer<typeof driveListQue
   const and: Prisma.PlacementDriveWhereInput[] = [{ organizationId: ctx.organizationId, deletedAt: null }];
   if (q.status) and.push({ status: q.status });
   if (q.companyId) and.push({ companyId: q.companyId });
+  if (q.seasonId) and.push({ seasonId: q.seasonId });
   if (q.q) and.push({ OR: [{ title: { contains: q.q, mode: 'insensitive' } }, { company: { name: { contains: q.q, mode: 'insensitive' } } }] });
   const where = { AND: and };
   const [rows, total] = await Promise.all([
@@ -101,12 +108,15 @@ export async function createDrive(ctx: OrgContext, input: z.infer<typeof createD
   assertStaff(ctx);
   const company = await assertCompany(ctx, input.companyId);
   await assertRuleRefs(ctx, input.eligibilityRules);
+  if (input.seasonId) await loadSeason(ctx, input.seasonId);
+  const seasonId = input.seasonId !== undefined ? input.seasonId : ((await currentSeason(ctx.organizationId))?.id ?? null);
   const { stages, ...d } = input;
   const drive = await prisma.$transaction(async (tx) => {
     const created = await tx.placementDrive.create({
       data: {
         organizationId: ctx.organizationId,
         companyId: company.id,
+        seasonId,
         title: d.title,
         description: d.description,
         employmentType: d.employmentType,
@@ -115,6 +125,7 @@ export async function createDrive(ctx: OrgContext, input: z.infer<typeof createD
         ctcMaxLpa: d.ctcMaxLpa ?? null,
         stipendMonthly: d.stipendMonthly ?? null,
         compensationNote: d.compensationNote ?? null,
+        ...pickBond(d),
         requiredSkills: d.requiredSkills,
         openings: d.openings ?? null,
         applicationDeadline: d.applicationDeadline ?? null,
@@ -143,6 +154,7 @@ export async function getDrive(ctx: OrgContext, id: string) {
     where: { id, organizationId: ctx.organizationId, deletedAt: null },
     include: {
       company: { select: { id: true, name: true, website: true } },
+      season: { select: { id: true, name: true } },
       stages: { orderBy: { position: 'asc' } },
       panels: { orderBy: { name: 'asc' } },
     },
@@ -162,8 +174,18 @@ export async function getDrive(ctx: OrgContext, id: string) {
       : Promise.resolve(null),
   ]);
   const lookup = await nameLookup(ctx.organizationId);
+  // Two drives on one day compete for the same students and rooms, so the office sees it here.
+  const day = d.driveDate && !['COMPLETED', 'CANCELLED'].includes(d.status) ? d.driveDate : null;
+  const sameDay = day
+    ? await prisma.placementDrive.findMany({
+        where: { organizationId: ctx.organizationId, deletedAt: null, id: { not: id }, status: { in: ['DRAFT', 'PROPOSED', 'PUBLISHED', 'CLOSED'] }, driveDate: { gt: new Date(day.getTime() - 12 * 3_600_000), lt: new Date(day.getTime() + 12 * 3_600_000) } },
+        select: { id: true, title: true, driveDate: true, venue: true, company: { select: { name: true } } },
+        take: 5,
+      })
+    : [];
   return {
     ...d,
+    sameDay,
     eligibilityRules: parseRules(d.eligibilityRules),
     policyRules: d.bypassPolicy ? [] : await policyRules(ctx.organizationId),
     lookup: { departments: Object.fromEntries(lookup.departments ?? []), batches: Object.fromEntries(lookup.batches ?? []) },
@@ -193,22 +215,52 @@ export async function updateDrive(ctx: OrgContext, id: string, input: z.infer<ty
   const d = await loadDrive(ctx, id);
   if (['COMPLETED', 'CANCELLED'].includes(d.status)) throw conflict('This drive is closed for edits');
   if (input.eligibilityRules) await assertRuleRefs(ctx, input.eligibilityRules);
+  if (input.seasonId) await loadSeason(ctx, input.seasonId);
   if (input.releasedFields && !ctx.permissions.has('recruiter.manage')) throw forbidden('Changing what recruiters can see needs recruiter management access');
-  const data: Prisma.PlacementDriveUpdateInput = {};
+  const data: Prisma.PlacementDriveUncheckedUpdateInput = {};
   for (const [k, v] of Object.entries(input)) {
     if (v === undefined) continue;
     (data as Record<string, unknown>)[k] = k === 'eligibilityRules' ? (v as Prisma.InputJsonValue) : v;
   }
   const merged = { ctcMinLpa: input.ctcMinLpa !== undefined ? input.ctcMinLpa : d.ctcMinLpa, ctcMaxLpa: input.ctcMaxLpa !== undefined ? input.ctcMaxLpa : d.ctcMaxLpa };
   if (merged.ctcMinLpa != null && merged.ctcMaxLpa != null && merged.ctcMinLpa > merged.ctcMaxLpa) throw badRequest('Minimum CTC cannot exceed maximum CTC');
+  if (!bondOrder({ ...pickBond(d), ...Object.fromEntries(BOND_KEYS.filter((k) => input[k] !== undefined).map((k) => [k, input[k]])) })) throw badRequest(bondOrderMessage.message);
+  const notices = ['PUBLISHED', 'CLOSED'].includes(d.status) ? await changeNotices(ctx, d, input) : [];
   await prisma.$transaction(async (tx) => {
     await tx.placementDrive.update({ where: { id }, data });
+    for (const n of notices) await notify(n, tx);
     await audit({ action: 'drive.updated', entityType: 'PlacementDrive', entityId: id, organizationId: ctx.organizationId, metadata: { fields: Object.keys(data) }, req }, tx);
   });
   if (d.status === 'PUBLISHED' && (input.eligibilityRules || input.bypassPolicy !== undefined)) {
-    return { warning: 'Eligibility changed after publishing. Existing applications keep the eligibility recorded when they applied.' };
+    return { warning: 'Eligibility changed after publishing. Existing applications keep the eligibility recorded when they applied.', notified: notices.reduce((n, x) => n + x.userIds.length, 0) };
   }
-  return {};
+  return { notified: notices.reduce((n, x) => n + x.userIds.length, 0) };
+}
+
+/** Students plan their day around these details, so a change is never silent. */
+async function changeNotices(ctx: OrgContext, d: Prisma.PlacementDriveGetPayload<object>, input: z.infer<typeof updateDriveBody>) {
+  const zone = await orgZone(ctx.organizationId);
+  const same = (a: Date | null | undefined, b: Date | null | undefined) => (a?.getTime() ?? null) === (b?.getTime() ?? null);
+  const parts: string[] = [];
+  if (input.driveDate !== undefined && !same(input.driveDate, d.driveDate)) parts.push(input.driveDate ? `Drive date: ${formatInZone(input.driveDate, zone)}` : 'The drive date is no longer fixed');
+  if (input.venue !== undefined && (input.venue ?? '') !== (d.venue ?? '')) parts.push(input.venue ? `Venue: ${input.venue}` : 'The venue is no longer fixed');
+  const pay = (['ctcMinLpa', 'ctcMaxLpa', 'stipendMonthly'] as const).some((k) => input[k] !== undefined && (input[k] ?? null) !== d[k]);
+  if (pay) parts.push('The pay details changed');
+  if (bondChanged(d, input)) parts.push('The bond details changed. Read them again');
+  if (input.locations && input.locations.join('|') !== d.locations.join('|')) parts.push(`Work location: ${input.locations.join(', ') || 'not stated'}`);
+  const out: Parameters<typeof notify>[0][] = [];
+  const link = `/app/org/${ctx.organizationId}/opportunities/${d.id}`;
+  if (parts.length) {
+    const apps = await prisma.driveApplication.findMany({ where: { driveId: d.id, status: { in: ACTIVE_APPLICATION } }, select: { membership: { select: { userId: true } } } });
+    out.push({ userIds: apps.map((a) => a.membership.userId), organizationId: ctx.organizationId, type: 'drive.changed', title: `${input.title ?? d.title}: details changed`, body: parts.join('. '), link, severity: 'WARNING' });
+  }
+  if (d.status === 'PUBLISHED' && input.applicationDeadline !== undefined && !same(input.applicationDeadline, d.applicationDeadline)) {
+    // The deadline only matters to students who were told about the drive and have not applied.
+    const told = await prisma.notification.findMany({ where: { type: 'drive.published', organizationId: ctx.organizationId, link }, distinct: ['userId'], select: { userId: true } });
+    const applied = new Set((await prisma.driveApplication.findMany({ where: { driveId: d.id }, select: { membership: { select: { userId: true } } } })).map((a) => a.membership.userId));
+    out.push({ userIds: told.map((t) => t.userId).filter((u) => !applied.has(u)), organizationId: ctx.organizationId, type: 'drive.deadline_changed', title: `${input.title ?? d.title}: apply by ${input.applicationDeadline ? formatInZone(input.applicationDeadline, zone) : 'the time the office closes it'}`, body: 'The application deadline changed.', link });
+  }
+  return out.filter((n) => n.userIds.length);
 }
 
 export async function replaceStages(ctx: OrgContext, id: string, stages: z.infer<typeof stageInput>[], req: Request) {
@@ -232,7 +284,19 @@ export async function replaceStages(ctx: OrgContext, id: string, stages: z.infer
       throw conflict(`“${p.name}” has published results, so only stages that have also run can come before it`);
     }
   }
+  // Candidates waiting at a round hear about a new time or place for it.
+  const zone = await orgZone(ctx.organizationId);
+  const moved = ['PUBLISHED', 'CLOSED'].includes(d.status)
+    ? stages.flatMap((s) => {
+        const c = current.find((x) => x.id === s.id);
+        return c && ((s.scheduledAt?.getTime() ?? null) !== (c.scheduledAt?.getTime() ?? null) || (s.venue ?? '') !== (c.venue ?? '')) ? [{ id: c.id, name: s.name, at: s.scheduledAt ?? null, venue: s.venue ?? null }] : [];
+      })
+    : [];
+  const waiting = moved.length ? await prisma.driveApplication.findMany({ where: { driveId: id, status: { in: ACTIVE_APPLICATION }, currentStageId: { in: moved.map((m) => m.id) } }, select: { currentStageId: true, membership: { select: { userId: true } } } }) : [];
   await prisma.$transaction(async (tx) => {
+    for (const m of moved) {
+      await notify({ userIds: waiting.filter((w) => w.currentStageId === m.id).map((w) => w.membership.userId), organizationId: ctx.organizationId, type: 'drive.changed', title: `${d.title}: ${m.name} details changed`, body: [m.at ? formatInZone(m.at, zone) : 'Time to be announced', m.venue].filter(Boolean).join(', '), link: `/app/org/${ctx.organizationId}/opportunities/${id}`, severity: 'WARNING' }, tx);
+    }
     await tx.recruitmentStage.updateMany({ where: { driveId: id }, data: { position: { increment: 100 } } });
     for (const r of removed) await tx.recruitmentStage.delete({ where: { id: r.id } });
     for (const [i, s] of stages.entries()) {
@@ -265,6 +329,7 @@ export async function setDriveStatus(ctx: OrgContext, id: string, status: 'PUBLI
     if (d.applicationDeadline && d.applicationDeadline < new Date()) throw badRequest('The application deadline has passed. Move it before publishing.');
   }
 
+  const zone = await orgZone(ctx.organizationId);
   let notifyUserIds: string[] = [];
   if (status === 'PUBLISHED' && !d.publishedAt) {
     const { eligible } = await computeEligibility(ctx, d);
@@ -282,7 +347,7 @@ export async function setDriveStatus(ctx: OrgContext, id: string, status: 'PUBLI
     if (notifyUserIds.length) {
       await notify(
         status === 'PUBLISHED'
-          ? { userIds: notifyUserIds, organizationId: ctx.organizationId, type: 'drive.published', title: `New opportunity: ${d.title} at ${d.company.name}`, body: d.applicationDeadline ? `Apply by ${d.applicationDeadline.toDateString()}.` : undefined, link: `/app/org/${ctx.organizationId}/opportunities/${id}` }
+          ? { userIds: notifyUserIds, organizationId: ctx.organizationId, type: 'drive.published', title: `New opportunity: ${d.title} at ${d.company.name}`, body: d.applicationDeadline ? `Apply by ${formatInZone(d.applicationDeadline, zone)}.` : undefined, link: `/app/org/${ctx.organizationId}/opportunities/${id}` }
           : { userIds: notifyUserIds, organizationId: ctx.organizationId, type: 'drive.cancelled', title: `${d.company.name} – ${d.title} has been cancelled`, body: note ?? undefined, link: `/app/org/${ctx.organizationId}/opportunities/${id}`, severity: 'WARNING' },
         tx,
       );
@@ -305,16 +370,16 @@ export async function deleteDrive(ctx: OrgContext, id: string, req: Request) {
 
 async function computeEligibility(
   ctx: OrgContext,
-  d: { eligibilityRules: unknown; bypassPolicy: boolean; ctcMinLpa: number | null; ctcMaxLpa: number | null },
+  d: { eligibilityRules: unknown; bypassPolicy: boolean; ctcMinLpa: number | null; ctcMaxLpa: number | null; employmentType?: string },
   scope?: Prisma.OrganizationMembershipWhereInput,
 ) {
-  const [facts, policy, lookup] = await Promise.all([
-    loadStudentFacts(ctx.organizationId, scope ?? {}),
-    d.bypassPolicy ? Promise.resolve([]) : policyRules(ctx.organizationId),
-    nameLookup(ctx.organizationId),
-  ]);
   const rules = parseRules(d.eligibilityRules);
-  const results = facts.map((f) => ({ membershipId: f.membershipId, ...evaluateEligibility(f, { ctcLpa: driveCtc(d) }, rules, policy, lookup) }));
+  const policy = d.bypassPolicy ? [] : await policyRules(ctx.organizationId);
+  // Only the parts of each student's record that these rules read are loaded.
+  const kinds = new Set([...rules, ...policy].map((r) => r.type as string));
+  const needs = { skills: kinds.has('REQUIRED_SKILLS'), backlogs: kinds.has('MAX_ACTIVE_BACKLOGS') || kinds.has('MAX_TOTAL_BACKLOGS'), offers: ['MAX_OFFERS', 'NO_ACCEPTED_OFFER', 'PACKAGE_UPGRADE', 'ONE_JOB'].some((k) => kinds.has(k)) };
+  const [facts, lookup] = await Promise.all([loadStudentFacts(ctx.organizationId, scope ?? {}, needs), nameLookup(ctx.organizationId)]);
+  const results = facts.map((f) => ({ membershipId: f.membershipId, ...evaluateEligibility(f, driveFacts(d), rules, policy, lookup) }));
   return { results, eligible: results.filter((r) => r.eligible) };
 }
 
@@ -370,7 +435,7 @@ export async function eligibilityPreview(ctx: OrgContext, input: z.infer<typeof 
   await assertRuleRefs(ctx, input.eligibilityRules);
   const scope = membershipScopeWhere(ctx, 'student.profile.read') ?? membershipScopeWhere(ctx, 'placement.application.read');
   if (!scope) throw forbidden();
-  const { results } = await computeEligibility(ctx, { eligibilityRules: input.eligibilityRules, bypassPolicy: input.bypassPolicy, ctcMinLpa: input.ctcMinLpa ?? null, ctcMaxLpa: input.ctcMaxLpa ?? null }, scope);
+  const { results } = await computeEligibility(ctx, { eligibilityRules: input.eligibilityRules, bypassPolicy: input.bypassPolicy, ctcMinLpa: input.ctcMinLpa ?? null, ctcMaxLpa: input.ctcMaxLpa ?? null, employmentType: input.employmentType }, scope);
   const perRule = new Map<string, { label: string; source: string; failed: number }>();
   for (const r of results) {
     for (const c of r.checks) {
@@ -387,74 +452,46 @@ export async function eligibilityPreview(ctx: OrgContext, input: z.infer<typeof 
 
 export async function getPolicy(ctx: OrgContext) {
   const p = await prisma.placementPolicy.findUnique({ where: { organizationId: ctx.organizationId } });
-  return { rules: parseRules(p?.rules), updatedAt: p?.updatedAt ?? null };
+  return { rules: parseRules(p?.rules), acceptRule: p?.acceptRule ?? 'NONE', upgradeMinPercent: p?.upgradeMinPercent ?? null, upgradeMinCtcLpa: p?.upgradeMinCtcLpa ?? null, offerReplyDays: p?.offerReplyDays ?? null, updatedAt: p?.updatedAt ?? null };
 }
 
-export async function setPolicy(ctx: OrgContext, rules: EligibilityRule[], req: Request) {
+export async function setPolicy(ctx: OrgContext, { rules, ...offerPolicy }: z.infer<typeof policyBody>, req: Request) {
   await assertRuleRefs(ctx, rules);
   await prisma.$transaction(async (tx) => {
     await tx.placementPolicy.upsert({
       where: { organizationId: ctx.organizationId },
-      create: { organizationId: ctx.organizationId, rules: rules as unknown as Prisma.InputJsonValue, updatedById: ctx.userId },
-      update: { rules: rules as unknown as Prisma.InputJsonValue, updatedById: ctx.userId },
+      create: { organizationId: ctx.organizationId, rules: rules as unknown as Prisma.InputJsonValue, ...offerPolicy, updatedById: ctx.userId },
+      update: { rules: rules as unknown as Prisma.InputJsonValue, ...offerPolicy, updatedById: ctx.userId },
     });
-    await audit({ action: 'placement.policy_updated', entityType: 'PlacementPolicy', organizationId: ctx.organizationId, metadata: { rules: rules as unknown as Prisma.InputJsonValue }, req }, tx);
+    await audit({ action: 'placement.policy_updated', entityType: 'PlacementPolicy', organizationId: ctx.organizationId, metadata: { rules: rules as unknown as Prisma.InputJsonValue, ...offerPolicy }, req }, tx);
   });
   return getPolicy(ctx);
 }
 
 // ───────────────────────── Statistics ─────────────────────────
 
-/**
- * Offers vs placed students are reported separately: one student can hold several offers, so
- * "placed" counts distinct students with at least one live (extended/accepted/joined) offer.
- */
-export async function placementStats(ctx: OrgContext, batchId?: string) {
+/** The figures and their definitions live in figures.ts. A closed season answers with the numbers frozen on closing. */
+export function placementStats(ctx: OrgContext, q: { batchId?: string; seasonId?: string }) {
   assertStaff(ctx);
+  return cached(`pstats:${ctx.organizationId}:${ctx.userId}:${q.batchId ?? ''}:${q.seasonId ?? ''}`, 20_000, () => buildPlacementStats(ctx, q));
+}
+
+async function buildPlacementStats(ctx: OrgContext, q: { batchId?: string; seasonId?: string }) {
   const scope = membershipScopeWhere(ctx, 'placement.application.read') ?? membershipScopeWhere(ctx, 'student.profile.read');
   if (!scope) throw forbidden();
-  const studentWhere: Prisma.OrganizationMembershipWhereInput = {
-    AND: [scope, { userType: 'STUDENT_ALUMNI', status: 'ACTIVE', roles: { some: { revokedAt: null, role: { key: 'STUDENT' } } } }, ...(batchId ? [{ batchId }] : [])],
-  };
-  const [students, offers, drives] = await Promise.all([
-    prisma.organizationMembership.findMany({ where: studentWhere, select: { id: true, departmentId: true, department: { select: { code: true } } } }),
-    prisma.offer.findMany({
-      where: { organizationId: ctx.organizationId, status: { in: LIVE_OFFER_STATUSES }, membership: { AND: [scope, ...(batchId ? [{ batchId }] : [])] } },
-      select: { membershipId: true, ctcLpa: true, status: true, isOffCampus: true, membership: { select: { departmentId: true, department: { select: { code: true } } } } },
-    }),
-    prisma.placementDrive.groupBy({ by: ['status'], where: { organizationId: ctx.organizationId, deletedAt: null }, _count: true }),
+  const season = q.seasonId ? await loadSeason(ctx, q.seasonId) : null;
+  const [live, drives] = await Promise.all([
+    placementFigures(ctx.organizationId, { AND: [scope, cohortWhere({ batchId: q.batchId, years: season?.graduationYears })] }),
+    prisma.placementDrive.groupBy({ by: ['status'], where: { organizationId: ctx.organizationId, deletedAt: null, ...(season ? { seasonId: season.id } : {}) }, _count: true }),
   ]);
-  const placed = new Set(offers.map((o) => o.membershipId));
-  const ctcs = offers.map((o) => o.ctcLpa).filter((v): v is number => v != null).sort((a, b) => a - b);
-  const median = ctcs.length ? (ctcs.length % 2 ? ctcs[(ctcs.length - 1) / 2]! : (ctcs[ctcs.length / 2 - 1]! + ctcs[ctcs.length / 2]!) / 2) : null;
-  const depts = new Map<string, { code: string; students: number; placed: Set<string>; offers: number }>();
-  for (const s of students) {
-    const k = s.departmentId ?? 'none';
-    const e = depts.get(k) ?? { code: s.department?.code ?? 'No department', students: 0, placed: new Set<string>(), offers: 0 };
-    e.students++;
-    depts.set(k, e);
-  }
-  for (const o of offers) {
-    const k = o.membership.departmentId ?? 'none';
-    const e = depts.get(k) ?? { code: o.membership.department?.code ?? 'No department', students: 0, placed: new Set<string>(), offers: 0 };
-    e.offers++;
-    e.placed.add(o.membershipId);
-    depts.set(k, e);
-  }
+  // The frozen figures cover the whole college, so someone who sees one department keeps the live view.
+  const orgWide = ctx.permissions.get('placement.application.read')?.organization ?? false;
+  const frozen = season?.closedAt && season.finalFigures && !q.batchId && orgWide ? (season.finalFigures as unknown as typeof live) : null;
+  const { byBatch: _b, topRecruiters: _r, ctcBands: _c, ...f } = frozen ?? live;
   return {
-    students: students.length,
-    totalOffers: offers.length,
-    uniquePlaced: placed.size,
-    placementRate: students.length ? Math.round((placed.size / students.length) * 1000) / 10 : null,
-    multipleOfferStudents: [...placed].filter((m) => offers.filter((o) => o.membershipId === m).length > 1).length,
-    accepted: offers.filter((o) => o.status === 'ACCEPTED' || o.status === 'JOINED').length,
-    offCampus: offers.filter((o) => o.isOffCampus).length,
-    highestCtcLpa: ctcs.length ? ctcs[ctcs.length - 1] : null,
-    averageCtcLpa: ctcs.length ? Math.round((ctcs.reduce((a, b) => a + b, 0) / ctcs.length) * 100) / 100 : null,
-    medianCtcLpa: median,
+    ...f,
+    frozenAt: frozen ? season!.closedAt : null,
     drives: Object.fromEntries(drives.map((d) => [d.status, d._count])),
-    byDepartment: [...depts.values()]
-      .map((d) => ({ department: d.code, students: d.students, placed: d.placed.size, offers: d.offers, rate: d.students ? Math.round((d.placed.size / d.students) * 1000) / 10 : null }))
-      .sort((a, b) => a.department.localeCompare(b.department)),
+    byDepartment: f.byDepartment.map(({ name, ...d }) => ({ department: name, ...d })),
   };
 }

@@ -9,6 +9,7 @@ import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from
 import { api, errorMessage, files } from '@/lib/api';
 import { useOrg } from '@/lib/org';
 import { formatDate } from '@/lib/utils';
+import { bondLine } from '@/modules/placements/Bond';
 import { formatCtc } from '@/modules/placements/common';
 import { PROPOSAL_STATUS, type OfficeOffer } from './offerTypes';
 
@@ -37,7 +38,7 @@ export function OfficeOffers({ driveId }: { driveId: string }) {
               <span className="font-medium">{o.name}</span>
               <Badge tone={o.status === 'APPROVED' ? 'success' : o.status === 'PENDING' ? 'warning' : 'neutral'}>{o.status === 'PENDING' ? 'Needs your approval' : PROPOSAL_STATUS[o.status]}</Badge>
             </div>
-            <div className="text-muted-foreground">{o.title} · {formatCtc(o.ctcLpa, null, o.stipendMonthly)}{o.location ? ` · ${o.location}` : ''}{o.joiningDate ? ` · joining ${formatDate(o.joiningDate)}` : ''}</div>
+            <div className="text-muted-foreground">{o.title} · {formatCtc(o.ctcLpa, null, o.stipendMonthly)}{o.location ? ` · ${o.location}` : ''}{o.joiningDate ? ` · joining ${formatDate(o.joiningDate)}` : ''}{` · ${bondLine(o) ?? 'bond not stated'}`}</div>
             {o.status === 'PENDING' && (
               <div className="mt-2 flex flex-wrap items-center gap-2">
                 {o.hasLetter

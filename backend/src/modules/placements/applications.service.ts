@@ -18,10 +18,12 @@ import { paged } from '../../lib/http.js';
 import { audit } from '../../services/audit.js';
 import { notify } from '../../services/notify.js';
 import { membershipScopeWhere, type OrgContext } from '../../rbac/context.js';
-import { driveCtc, evaluateEligibility } from './eligibility.js';
+import { driveFacts, evaluateEligibility } from './eligibility.js';
+import { assertNoClash } from './clashes.js';
+import { formatInZone, orgZone } from '../../lib/time.js';
 import { skillFit, normSkill } from './fit.js';
 import { audienceWhere } from '../learning/common.js';
-import { loadOneStudentFacts, nameLookup, parseRules, policyRules } from './facts.js';
+import { activeBacklogs, loadOneStudentFacts, nameLookup, parseRules, policyRules } from './facts.js';
 import { ACTIVE_APPLICATION, assertStaff, loadDrive } from './drives.service.js';
 import type { applicationListQuery, feedbackBody, interviewUpdateBody, panelBody, resultsBody, scheduleBody } from './placements.schemas.js';
 
@@ -29,13 +31,13 @@ const VISIBLE_TO_STUDENTS = ['PUBLISHED', 'CLOSED', 'COMPLETED', 'CANCELLED'];
 
 // ───────────────────────── Student side ─────────────────────────
 
-async function myEligibility(ctx: OrgContext, d: { eligibilityRules: unknown; bypassPolicy: boolean; ctcMinLpa: number | null; ctcMaxLpa: number | null }) {
+async function myEligibility(ctx: OrgContext, d: { eligibilityRules: unknown; bypassPolicy: boolean; ctcMinLpa: number | null; ctcMaxLpa: number | null; employmentType: string }) {
   const facts = await loadOneStudentFacts(ctx.organizationId, ctx.membershipId);
   if (!facts) {
     return { eligible: false, checks: [{ type: 'STUDENT' as const, source: 'POLICY' as const, label: 'Enrolled student', passed: false, reason: 'Only current students can apply to placement drives' }] };
   }
   const [policy, lookup] = await Promise.all([d.bypassPolicy ? Promise.resolve([]) : policyRules(ctx.organizationId), nameLookup(ctx.organizationId)]);
-  return evaluateEligibility(facts, { ctcLpa: driveCtc(d) }, parseRules(d.eligibilityRules), policy, lookup);
+  return evaluateEligibility(facts, driveFacts(d), parseRules(d.eligibilityRules), policy, lookup);
 }
 
 export async function listOpportunities(ctx: OrgContext, tab: 'open' | 'applied' | 'past') {
@@ -53,7 +55,7 @@ export async function listOpportunities(ctx: OrgContext, tab: 'open' | 'applied'
     orderBy: [{ applicationDeadline: { sort: 'asc', nulls: 'last' } }, { publishedAt: 'desc' }],
     take: 200,
     select: {
-      id: true, title: true, status: true, employmentType: true, locations: true, ctcMinLpa: true, ctcMaxLpa: true, stipendMonthly: true, applicationDeadline: true, driveDate: true,
+      id: true, title: true, status: true, employmentType: true, locations: true, ctcMinLpa: true, ctcMaxLpa: true, stipendMonthly: true, applicationDeadline: true, driveDate: true, bondMonths: true,
       eligibilityRules: true, bypassPolicy: true, requiredSkills: true,
       company: { select: { id: true, name: true } },
     },
@@ -62,7 +64,7 @@ export async function listOpportunities(ctx: OrgContext, tab: 'open' | 'applied'
   const [policy, lookup] = await Promise.all([policyRules(ctx.organizationId), nameLookup(ctx.organizationId)]);
   const am = new Map(mine.map((m) => [m.driveId, m]));
   return drives.map(({ eligibilityRules, bypassPolicy, ...d }) => {
-    const verdict = facts ? evaluateEligibility(facts, { ctcLpa: driveCtc(d) }, parseRules(eligibilityRules), bypassPolicy ? [] : policy, lookup) : null;
+    const verdict = facts ? evaluateEligibility(facts, driveFacts(d), parseRules(eligibilityRules), bypassPolicy ? [] : policy, lookup) : null;
     const app = am.get(d.id);
     return {
       ...d,
@@ -147,6 +149,9 @@ export async function getOpportunity(ctx: OrgContext, driveId: string) {
           currentStageId: app.currentStageId,
           appliedAt: app.createdAt,
           withdrawnAt: app.withdrawnAt,
+          closedReason: app.closedReason,
+          // For an accepted offer the note holds the offer id, which means nothing to a reader.
+          closedNote: app.closedReason === 'STAFF' ? app.closedNote : null,
           canWithdraw: d.allowWithdrawal && ACTIVE_APPLICATION.includes(app.status) && !['COMPLETED', 'CANCELLED'].includes(d.status),
           // Only outcomes of stages whose results have been published.
           results: app.results
@@ -167,7 +172,7 @@ export async function apply(ctx: OrgContext, driveId: string, resumeId: string |
   if (d.status !== 'PUBLISHED') throw conflict('Applications are closed for this drive');
   if (d.applicationDeadline && d.applicationDeadline < new Date()) throw conflict('The application deadline has passed');
   const existing = await prisma.driveApplication.findUnique({ where: { driveId_membershipId: { driveId, membershipId: ctx.membershipId } } });
-  if (existing) throw conflict(existing.status === 'WITHDRAWN' ? 'You withdrew from this drive and can’t apply again' : 'You have already applied');
+  if (existing) throw conflict(existing.status === 'WITHDRAWN' ? 'You are no longer in this drive. Ask the placement office if you want to come back.' : 'You have already applied');
   const verdict = await myEligibility(ctx, d);
   if (!verdict.eligible) throw forbidden(`You are not eligible: ${verdict.checks.filter((c) => !c.passed).map((c) => c.reason).join('; ')}`);
 
@@ -239,7 +244,7 @@ function scopedApplications(ctx: OrgContext): Prisma.DriveApplicationWhereInput 
 /** Applications in `ids` that belong to `driveId` and the caller's scope; throws if any don't. */
 async function scopedIds(ctx: OrgContext, driveId: string, ids: string[]) {
   const uniq = [...new Set(ids)];
-  const rows = await prisma.driveApplication.findMany({ where: { AND: [{ id: { in: uniq }, driveId }, scopedApplications(ctx)] }, select: { id: true, status: true, currentStageId: true, membership: { select: { userId: true } } } });
+  const rows = await prisma.driveApplication.findMany({ where: { AND: [{ id: { in: uniq }, driveId }, scopedApplications(ctx)] }, select: { id: true, status: true, currentStageId: true, membershipId: true, membership: { select: { userId: true } } } });
   if (rows.length !== uniq.length) throw forbidden('Some applications are not in this drive or not in your scope');
   return rows;
 }
@@ -268,11 +273,11 @@ export async function listApplications(ctx: OrgContext, driveId: string, q: z.in
             user: { select: { fullName: true, email: true } },
             department: { select: { code: true } },
             batch: { select: { name: true } },
-            studentProfile: { select: { cgpa: true, cgpaScale: true, backlogs: { where: { cleared: false }, select: { id: true } } } },
+            studentProfile: { select: { cgpa: true, cgpaScale: true, officialActiveBacklogs: true, marksLockedAt: true, backlogs: { where: { cleared: false }, select: { cleared: true } } } },
           },
         },
         currentStage: { select: { id: true, name: true } },
-        results: { select: { stageId: true, outcome: true, score: true, remarks: true, decidedByKind: true } },
+        results: { select: { stageId: true, outcome: true, score: true, remarks: true, decidedByKind: true, correctedAt: true, correctionNote: true } },
         attendance: { select: { stageId: true } },
         interviews: { where: { status: { not: 'CANCELLED' } }, select: { id: true, stageId: true, scheduledAt: true, status: true, _count: { select: { feedback: true } } } },
         offers: { select: { id: true, status: true } },
@@ -294,7 +299,10 @@ export async function listApplications(ctx: OrgContext, driveId: string, q: z.in
       batch: a.membership.batch?.name ?? null,
       cgpa: a.membership.studentProfile?.cgpa ?? null,
       cgpaScale: a.membership.studentProfile?.cgpaScale ?? null,
-      activeBacklogs: a.membership.studentProfile?.backlogs.length ?? 0,
+      activeBacklogs: activeBacklogs(a.membership.studentProfile),
+      marksVerified: Boolean(a.membership.studentProfile?.marksLockedAt),
+      closedReason: a.closedReason,
+      closedNote: a.closedReason === 'STAFF' ? a.closedNote : null,
       status: a.status,
       currentStage: a.currentStage,
       results: a.results,
@@ -356,7 +364,7 @@ export async function recordResults(ctx: OrgContext, driveId: string, stageId: s
       await tx.stageResult.upsert({ where: { applicationId_stageId: { applicationId: r.applicationId, stageId } }, create: { applicationId: r.applicationId, stageId, ...base, score: r.score ?? null, remarks: r.remarks ?? null }, update });
     }
     await audit({ action: 'drive.results_recorded', entityType: 'RecruitmentStage', entityId: stageId, organizationId: ctx.organizationId, actorUserId: decidedBy.userId, metadata: { driveId, count: input.length, by: decidedBy.kind }, req }, tx);
-  });
+  }, { timeout: 60_000 }); // a round can hold a thousand students
   return { recorded: input.length };
 }
 
@@ -406,7 +414,7 @@ export async function publishResults(ctx: OrgContext, driveId: string, stageId: 
       await notify({ userIds: failed.map((a) => a.membership.userId), organizationId: ctx.organizationId, type: 'drive.stage_result', title: `${d.company.name}: ${stage.name} results are out`, body: 'You were not shortlisted for the next round this time.', link }, tx);
     }
     await audit({ action: 'drive.results_published', entityType: 'RecruitmentStage', entityId: stageId, organizationId: ctx.organizationId, metadata: { driveId, passed: passed.length, rejected: failed.length, onHold: held.length, final: !next }, req }, tx);
-  });
+  }, { timeout: 60_000 });
   return { passed: passed.length, rejected: failed.length, onHold: held.length, selected: next ? 0 : passed.length };
 }
 
@@ -459,7 +467,11 @@ export async function scheduleInterviews(ctx: OrgContext, driveId: string, input
   if (notHere.length) throw conflict(`${notHere.length} candidate${notHere.length === 1 ? ' is' : 's are'} not at ${stage.name}`);
   const order = input.applicationIds.filter((id, i, a) => a.indexOf(id) === i);
   const userOf = new Map(rows.map((r) => [r.id, r.membership.userId]));
+  const memberOf = new Map(rows.map((r) => [r.id, r.membershipId]));
+  const zone = await orgZone(ctx.organizationId);
   const created = await prisma.$transaction(async (tx) => {
+    const replaced = await tx.interview.findMany({ where: { applicationId: { in: order }, stageId: stage.id, status: 'SCHEDULED' }, select: { id: true } });
+    await assertNoClash(tx, { slots: order.map((id, i) => ({ membershipId: memberOf.get(id)!, at: new Date(input.startsAt.getTime() + i * input.slotGapMinutes * 60_000) })), durationMinutes: input.durationMinutes, panelId: input.panelId, stageId: stage.id, ignoreInterviewIds: replaced.map((r) => r.id), zone });
     // Rescheduling replaces a candidate's existing slot for this stage.
     await tx.interview.updateMany({ where: { applicationId: { in: order }, stageId: stage.id, status: 'SCHEDULED' }, data: { status: 'CANCELLED' } });
     const out = [];
@@ -471,13 +483,13 @@ export async function scheduleInterviews(ctx: OrgContext, driveId: string, input
         }),
       );
       await notify(
-        { userIds: [userOf.get(applicationId)!], organizationId: ctx.organizationId, type: 'drive.interview_scheduled', title: `${stage.name} scheduled for ${d.title}`, body: `${at.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST${input.mode === 'ONLINE' ? ' (online)' : input.location ? ` at ${input.location}` : ''}`, link: `/app/org/${ctx.organizationId}/opportunities/${driveId}` },
+        { userIds: [userOf.get(applicationId)!], organizationId: ctx.organizationId, type: 'drive.interview_scheduled', title: `${stage.name} scheduled for ${d.title}`, body: `${formatInZone(at, zone)}${input.mode === 'ONLINE' ? ' (online)' : input.location ? ` at ${input.location}` : ''}`, link: `/app/org/${ctx.organizationId}/opportunities/${driveId}` },
         tx,
       );
     }
     await audit({ action: 'drive.interviews_scheduled', entityType: 'RecruitmentStage', entityId: stage.id, organizationId: ctx.organizationId, metadata: { driveId, count: out.length }, req }, tx);
     return out;
-  });
+  }, { timeout: 60_000 });
   return { scheduled: created.length };
 }
 
@@ -497,7 +509,7 @@ export async function listInterviews(ctx: OrgContext, driveId: string, stageId?:
 }
 
 async function scopedInterview(ctx: OrgContext, driveId: string, interviewId: string) {
-  const i = await prisma.interview.findFirst({ where: { AND: [{ id: interviewId, stage: { driveId, drive: { organizationId: ctx.organizationId } } }, { application: scopedApplications(ctx) }] }, include: { application: { select: { membership: { select: { userId: true } } } }, stage: { select: { name: true } } } });
+  const i = await prisma.interview.findFirst({ where: { AND: [{ id: interviewId, stage: { driveId, drive: { organizationId: ctx.organizationId } } }, { application: scopedApplications(ctx) }] }, include: { application: { select: { membershipId: true, membership: { select: { userId: true } } } }, stage: { select: { name: true } } } });
   if (!i) throw notFound('Interview');
   return i;
 }
@@ -506,10 +518,15 @@ export async function updateInterview(ctx: OrgContext, driveId: string, intervie
   assertStaff(ctx);
   const i = await scopedInterview(ctx, driveId, interviewId);
   if (input.panelId && !(await prisma.interviewPanel.findFirst({ where: { id: input.panelId, driveId } }))) throw badRequest('Unknown panel');
+  const zone = await orgZone(ctx.organizationId);
   await prisma.$transaction(async (tx) => {
+    const stays = (input.status ?? i.status) === 'SCHEDULED';
+    if (stays && (input.scheduledAt || input.panelId || (input.status && i.status !== 'SCHEDULED'))) {
+      await assertNoClash(tx, { slots: [{ membershipId: i.application.membershipId, at: input.scheduledAt ?? i.scheduledAt }], durationMinutes: i.durationMinutes, panelId: input.panelId !== undefined ? input.panelId : i.panelId, stageId: i.stageId, ignoreInterviewIds: [i.id], zone });
+    }
     await tx.interview.update({ where: { id: interviewId }, data: input });
     if (input.scheduledAt || input.status === 'CANCELLED') {
-      await notify({ userIds: [i.application.membership.userId], organizationId: ctx.organizationId, type: 'drive.interview_changed', title: input.status === 'CANCELLED' ? `${i.stage.name} slot cancelled` : `${i.stage.name} rescheduled`, link: `/app/org/${ctx.organizationId}/opportunities/${driveId}`, severity: 'WARNING' }, tx);
+      await notify({ userIds: [i.application.membership.userId], organizationId: ctx.organizationId, type: 'drive.interview_changed', title: input.status === 'CANCELLED' ? `${i.stage.name} slot cancelled` : `${i.stage.name} rescheduled`, body: input.status !== 'CANCELLED' && input.scheduledAt ? `New time: ${formatInZone(input.scheduledAt, zone)}` : undefined, link: `/app/org/${ctx.organizationId}/opportunities/${driveId}`, severity: 'WARNING' }, tx);
     }
   });
 }

@@ -4,8 +4,11 @@
  *  - interview.1h / interview.24h: scheduled interviews
  *  - deadline.24h: applications closing within a day, for students who were told about the drive and have not applied
  *  - task.24h: tasks due within a day that are not finished
+ *  - offer.24h: job offers whose reply date is within a day
+ * Times are written in the college's time zone. The interview time is part of the log key, so a moved slot is announced again.
  */
 import { prisma } from '../lib/prisma.js';
+import { formatInZone, orgZone } from '../lib/time.js';
 import { notify } from './notify.js';
 
 const HOUR = 3_600_000;
@@ -33,7 +36,9 @@ const when = (d: Date, now: Date) => {
 };
 
 export async function runReminders(now = new Date()) {
-  const counts = { interviews: 0, deadlines: 0, tasks: 0 };
+  const counts = { interviews: 0, deadlines: 0, tasks: 0, offers: 0 };
+  const zones = new Map<string, string>();
+  const zone = async (orgId: string) => { if (!zones.has(orgId)) zones.set(orgId, await orgZone(orgId)); return zones.get(orgId)!; };
 
   // Interviews
   const interviews = await prisma.interview.findMany({
@@ -44,10 +49,11 @@ export async function runReminders(now = new Date()) {
     const soon = i.scheduledAt.getTime() - now.getTime() <= HOUR;
     if (!soon && i.scheduledAt.getTime() - now.getTime() <= 2 * HOUR) continue; // too close for a day-ahead note, the 1h one will follow
     const d = i.application.drive;
-    counts.interviews += await send(soon ? 'interview.1h' : 'interview.24h', i.id, [i.application.membership.userId], () => ({
+    const at = formatInZone(i.scheduledAt, await zone(d.organizationId));
+    counts.interviews += await send(soon ? 'interview.1h' : 'interview.24h', `${i.id}@${i.scheduledAt.getTime()}`, [i.application.membership.userId], () => ({
       userIds: [i.application.membership.userId], organizationId: d.organizationId, type: 'reminder.interview',
       title: `${i.stage.name} for ${d.title} ${when(i.scheduledAt, now)}`,
-      body: [i.scheduledAt.toUTCString(), i.mode === 'ONLINE' ? 'Online' : i.location].filter(Boolean).join(' · '),
+      body: [at, i.mode === 'ONLINE' ? 'Online' : i.location].filter(Boolean).join(' · '),
       link: `/app/org/${d.organizationId}/opportunities/${i.application.driveId}`, severity: 'WARNING',
     }));
   }
@@ -79,6 +85,15 @@ export async function runReminders(now = new Date()) {
     counts.tasks += await send('task.24h', t.id, [t.membership.userId], (userId) => ({
       userIds: [userId], organizationId: t.task.organizationId, type: 'reminder.task',
       title: `Task due ${when(t.task.dueAt!, now)}: ${t.task.title}`, link: `/app/org/${t.task.organizationId}/learning/tasks/mine/${t.id}`, severity: 'WARNING',
+    }));
+  }
+  // Offers waiting for an answer
+  const offers = await prisma.offer.findMany({ where: { status: 'EXTENDED', replyBy: { gt: now, lte: new Date(now.getTime() + 24 * HOUR) } }, select: { id: true, replyBy: true, organizationId: true, company: { select: { name: true } }, membership: { select: { userId: true } } } });
+  for (const o of offers) {
+    const by = formatInZone(o.replyBy!, await zone(o.organizationId));
+    counts.offers += await send('offer.24h', `${o.id}@${o.replyBy!.getTime()}`, [o.membership.userId], (userId) => ({
+      userIds: [userId], organizationId: o.organizationId, type: 'reminder.offer',
+      title: `Answer your ${o.company.name} offer ${when(o.replyBy!, now)}`, body: `It lapses at ${by}.`, link: `/app/org/${o.organizationId}/my-offers`, severity: 'WARNING',
     }));
   }
   return counts;

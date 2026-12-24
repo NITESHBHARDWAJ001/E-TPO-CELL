@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { forwardRef, type HTMLAttributes, type TdHTMLAttributes, type ThHTMLAttributes } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
@@ -8,7 +9,7 @@ export const Card = forwardRef<HTMLDivElement, HTMLAttributes<HTMLDivElement>>((
 ));
 Card.displayName = 'Card';
 export const CardHeader = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) => (
-  <div className={cn('flex flex-col gap-1 border-b px-5 py-4', className)} {...p} />
+  <div className={cn('flex flex-col gap-1 border-b px-5 py-4 has-[+.pt-0]:border-b-0', className)} {...p} />
 );
 export const CardTitle = ({ className, ...p }: HTMLAttributes<HTMLHeadingElement>) => (
   <h3 className={cn('text-[15px] font-semibold leading-tight', className)} {...p} />
@@ -42,11 +43,33 @@ export const Skeleton = ({ className, ...p }: HTMLAttributes<HTMLDivElement>) =>
 );
 
 // ── Table ──
-export const Table = ({ className, ...p }: HTMLAttributes<HTMLTableElement>) => (
-  <div className="relative w-full overflow-x-auto">
-    <table className={cn('w-full caption-bottom text-sm', className)} {...p} />
-  </div>
-);
+/** `stack` turns each row into a card on a phone, with each cell labelled by its column heading. */
+export const Table = ({ className, stack, ...p }: HTMLAttributes<HTMLTableElement> & { stack?: boolean }) => {
+  const ref = useRef<HTMLTableElement>(null);
+  useEffect(() => {
+    const table = ref.current;
+    if (!stack || !table) return;
+    const label = () => {
+      const heads = [...table.querySelectorAll('thead th')].map((h) => h.textContent?.trim() ?? '');
+      for (const row of table.querySelectorAll('tbody tr')) {
+        [...row.children].forEach((cell, i) => {
+          if (heads[i]) cell.setAttribute('data-label', heads[i]!);
+          else cell.removeAttribute('data-label');
+        });
+      }
+    };
+    label();
+    // Rows arrive and change after the first render (paging, filtering).
+    const watch = new MutationObserver(label);
+    watch.observe(table, { childList: true, subtree: true });
+    return () => watch.disconnect();
+  }, [stack]);
+  return (
+    <div className="relative w-full overflow-x-auto">
+      <table ref={ref} data-stack={stack || undefined} className={cn('w-full caption-bottom text-sm', className)} {...p} />
+    </div>
+  );
+};
 export const THead = ({ className, ...p }: HTMLAttributes<HTMLTableSectionElement>) => (
   <thead className={cn('bg-muted/60 [&_tr]:border-b', className)} {...p} />
 );

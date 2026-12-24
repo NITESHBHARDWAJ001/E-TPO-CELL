@@ -1,4 +1,5 @@
 /** Placement office: approve a company's test, see results and flags, allow a retake. */
+import { SearchInput } from '@/components/shared';
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
@@ -14,8 +15,9 @@ import { flagLabel, flagSummary, photoSummary, type CompanyTest, type TestResult
 export function OfficeTests({ driveId, canManage }: { driveId: string; canManage: boolean }) {
   const { orgId } = useOrg();
   const qc = useQueryClient();
+  const [who, setWho] = useState('');
   const key = ['org', orgId, 'company-drive', driveId, 'tests'];
-  const q = useQuery({ queryKey: key, queryFn: () => api.get<{ items: (CompanyTest & { stageName: string; results: TestResult[]; exemptions: { applicationId: string; reason: string }[]; candidates: { applicationId: string; name: string }[] })[] }>(`/orgs/${orgId}/company-drive/drives/${driveId}/tests`), retry: false });
+  const q = useQuery({ queryKey: [...key, who], placeholderData: (prev) => prev, queryFn: () => api.get<{ items: (CompanyTest & { stageName: string; results: TestResult[]; exemptions: { applicationId: string; reason: string }[]; candidateCount: number; candidates: { applicationId: string; name: string }[] })[] }>(`/orgs/${orgId}/company-drive/drives/${driveId}/tests`, { q: who || undefined }), retry: false });
   const [note, setNote] = useState('');
   const [retaking, setRetaking] = useState<{ testId: string; attemptId: string; name: string } | null>(null);
   const opts = (message: string) => ({ onSuccess: () => { toast.success(message); setNote(''); setRetaking(null); qc.invalidateQueries({ queryKey: key }); }, onError: (e: unknown) => toast.error(errorMessage(e)) });
@@ -53,10 +55,12 @@ export function OfficeTests({ driveId, canManage }: { driveId: string; canManage
                 <Button variant="outline" disabled={!note.trim()} onClick={() => decide.mutate({ id: t.id, approve: false })}>Send back</Button>
               </div>
             )}
-            {t.level === 'STANDARD' && canManage && t.candidates.length > 0 && (
+            {t.level === 'STANDARD' && canManage && (t.candidateCount > 0 || who) && (
               <details>
                 <summary className="cursor-pointer text-sm font-medium">Supervised alternative (no photos)</summary>
                 <Input aria-label="Reason for excusing from photos" className="my-2 max-w-sm" placeholder="Reason, e.g. supervised lab, no camera" value={reason} onChange={(e) => setReason(e.target.value)} />
+                <SearchInput value={who} onChange={setWho} placeholder="Find a candidate" className="mb-2 max-w-sm" />
+                {t.candidateCount > t.candidates.length && <p className="mb-2 text-xs text-muted-foreground">Showing {t.candidates.length} of {t.candidateCount}. Search by name to find others.</p>}
                 <ul className="space-y-1 text-sm">
                   {t.candidates.map((c) => {
                     const done = t.exemptions.find((x) => x.applicationId === c.applicationId);
@@ -74,7 +78,7 @@ export function OfficeTests({ driveId, canManage }: { driveId: string; canManage
             )}
           </CardContent>
           {t.results.length > 0 && (
-            <Table>
+            <Table stack>
               <THead><TR><TH>Student</TH><TH>Score</TH><TH>Flags</TH><TH>Photos</TH><TH><span className="sr-only">Actions</span></TH></TR></THead>
               <TBody>{t.results.map((r) => (
                 <TR key={r.id}>

@@ -1,9 +1,10 @@
 import type { NextFunction, Request, Response } from 'express';
 import jwt from 'jsonwebtoken';
 import { env } from '../config/env.js';
-import { forbidden, unauthorized } from '../lib/errors.js';
+import { consentNeeded, forbidden, unauthorized } from '../lib/errors.js';
 import { prisma } from '../lib/prisma.js';
 import { asyncHandler } from '../lib/http.js';
+import { consentRequired } from '../modules/privacy/consent.js';
 import { loadOrgContext, type OrgContext } from '../rbac/context.js';
 
 interface AccessClaims {
@@ -37,8 +38,11 @@ export function verifyAccessToken(token: string): AccessClaims {
 /**
  * Verifies the Bearer access token and that its session is still live and the user active.
  * The session lookup makes logout / password change / admin disable take effect immediately.
+ *
+ * `authenticate` also refuses anyone who has not accepted the current terms. `authenticateBeforeTerms` skips that,
+ * and is only for the account and privacy routes: signing out, accepting, and a person's rights over their own data.
  */
-export const authenticate = asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
+const authenticator = (needsTerms: boolean) => asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {
   const header = req.headers.authorization;
   if (!header?.startsWith('Bearer ')) throw unauthorized();
   let claims: AccessClaims;
@@ -61,9 +65,12 @@ export const authenticate = asyncHandler(async (req: Request, _res: Response, ne
   ) {
     throw unauthorized('Session is no longer valid');
   }
+  if (needsTerms && (await consentRequired(claims.sub))) throw consentNeeded();
   req.auth = { userId: claims.sub, sessionId: claims.sid };
   next();
 });
+export const authenticate = authenticator(true);
+export const authenticateBeforeTerms = authenticator(false);
 
 /** Platform Super Admin gate (UserType 1). Independent of any organization role. */
 export const requirePlatformAdmin = asyncHandler(async (req: Request, _res: Response, next: NextFunction) => {

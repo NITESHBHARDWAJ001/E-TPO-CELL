@@ -21,7 +21,13 @@ export const registerBody = z.object({
 export const loginBody = z.object({
   email: emailSchema,
   password: z.string().min(1).max(128),
+  /** 6 digits from the authenticator app, or a recovery code. */
+  code: z.string().trim().min(6).max(20).optional(),
 });
+
+export const passwordOnlyBody = z.object({ password: z.string().min(1).max(128) });
+export const codeOnlyBody = z.object({ code: z.string().trim().min(6).max(20) });
+export const passwordAndCodeBody = passwordOnlyBody.merge(codeOnlyBody);
 
 export const tokenBody = z.object({ token: z.string().min(20).max(200) });
 

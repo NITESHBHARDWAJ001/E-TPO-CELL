@@ -4,6 +4,7 @@ import { orgRouter } from '../src/modules/organizations/organizations.routes.js'
 import { aiRouter } from '../src/modules/ai/ai.routes.js';
 import { interviewsRouter } from '../src/modules/interviews/interviews.routes.js';
 import { platformRouter } from '../src/modules/platform/platform.routes.js';
+import { LEGAL_VERSION } from '../src/modules/privacy/consent.js';
 import { redactUrl } from '../src/lib/redact-url.js';
 import { prisma } from '../src/lib/prisma.js';
 import { registrationRequestBody } from '../src/modules/organizations/organizations.schemas.js';
@@ -80,6 +81,26 @@ describe.skipIf(!hasDb)('every organisation route is protected', () => {
     expect(bad).toEqual([]);
   }, 120_000);
 
+  it('refuses every route until the current terms are accepted, then lets the same session in', async () => {
+    const u = await createUser({ accepted: false });
+    await addMember(orgId, u.id, [{ key: 'ORGANIZATION_ADMIN' }]);
+    await prisma.platformAdmin.create({ data: { userId: u.id } });
+    const token = await login(u.email);
+    // An older version, or only some of the documents, does not count.
+    await prisma.consentRecord.createMany({ data: [...['terms', 'privacy', 'adult'].map((document) => ({ userId: u.id, document, version: '2020-01-01' })), { userId: u.id, document: 'terms', version: LEGAL_VERSION }] });
+    const bad: string[] = [];
+    const check = (name: string, res: { status: number; body: { error?: { code?: string } } }) => { if (res.status !== 403 || res.body.error?.code !== 'CONSENT_REQUIRED') bad.push(`${name} -> ${res.status}`); };
+    for (const r of routes) check(`${r.method} ${r.path}`, await call(r, token));
+    for (const r of walk(platformRouter)) check(`platform ${r.path}`, await api()[r.method](`/api/platform${r.path}`).set(bearer(token)));
+    for (const p of ['/platform/privacy-requests', '/notifications', '/memberships/mine', '/recruiter/me', '/company-network/drives', `/recruiter/${ID}/company-drive/drives`]) check(p, await api().get(`/api${p}`).set(bearer(token)));
+    for (const p of ['/invitations/', '/recruiter-invitations/']) check(p, await api().post(`/api${p}${'a'.repeat(43)}/accept`).set(bearer(token)).send({}));
+    expect(bad).toEqual([]);
+    // Account and data rights stay open.
+    for (const p of ['/auth/me', '/privacy/export', '/privacy/requests']) expect((await api().get(`/api${p}`).set(bearer(token))).status, p).toBe(200);
+    expect((await api().post('/api/privacy/consent').set(bearer(token)).send({ acceptTerms: true, isAdult: true })).status).toBe(201);
+    expect((await api().get(`/api/orgs/${orgId}/me`).set(bearer(token))).status).toBe(200);
+  }, 120_000);
+
   it('never crashes, and never lets a plain student change staff data', async () => {
     const crashed: string[] = [];
     const reachable: string[] = [];
@@ -91,7 +112,9 @@ describe.skipIf(!hasDb)('every organisation route is protected', () => {
     expect(crashed).toEqual([]);
     // Reviewed list of what a student may successfully call with no input. A new entry here needs a deliberate decision.
     const reviewed = ['academic-sessions', 'ai/status', 'alumni/directory', 'alumni/events', 'alumni/mentorships', 'alumni/referrals', 'announcements', 'assessments', 'assessments/attempts/mine',
-      'batches', 'departments', 'interviews/sessions/mine', 'interviews/templates', 'learning/dashboard', 'learning/paths', 'learning/tasks/mine', 'me', 'my-offers', 'opportunities', 'overview', 'placements/policy'];
+      'batches', 'departments', 'interviews/sessions/mine', 'interviews/templates', 'learning/dashboard', 'learning/paths', 'learning/tasks/mine', 'me', 'my-offers',
+      // Own plan, calendar and reported offers; office-questions returns only published answers; experiences returns published entries and the caller's own only.
+      'my-plan', 'my-calendar', 'my-offer-reports', 'office-questions', 'experiences', 'experiences/companies', 'opportunities', 'overview', 'placements/policy'];
     expect(reachable.filter((x) => !reviewed.includes(x.replace(/^get \//, '')))).toEqual([]);
   }, 120_000);
 

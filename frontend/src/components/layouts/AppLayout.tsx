@@ -1,6 +1,6 @@
+import { useOfflineNotice } from '@/lib/offline';
 import { dashboardPath } from '@/lib/dashboard';
 import { useCompanyAddon } from '@/modules/company-drive/CompanyPages';
-import { ConsentGate } from '@/modules/account/ConsentGate';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -9,7 +9,7 @@ import {
   LuBell, LuBuilding2, LuCalendarRange, LuChevronsUpDown, LuClipboardCheck, LuFileClock, LuGauge, LuHistory, LuInbox, LuKeyRound,
   LuLayoutGrid, LuLogOut, LuMail, LuMenu, LuMoon, LuPlus, LuSearch, LuSettings, LuShieldCheck, LuSun, LuUser, LuUsers, LuX,
   LuIdCard, LuGraduationCap, LuUpload, LuUserRound, LuContact, LuHandshake, LuBriefcase, LuCalendarDays,
-  LuFactory, LuClock, LuChartColumn, LuMegaphone, LuTrophy, LuScale, LuRocket, LuGift, LuBookOpen, LuListChecks, LuCircleHelp, LuMessagesSquare, LuTarget, LuListTodo,
+  LuBug, LuHeartHandshake, LuMapPinned, LuNotebookPen, LuFileSpreadsheet, LuFactory, LuClock, LuChartColumn, LuMegaphone, LuTrophy, LuScale, LuRocket, LuGift, LuBookOpen, LuListChecks, LuCircleHelp, LuMessagesSquare, LuTarget, LuListTodo,
 } from 'react-icons/lu';
 import { Logo } from '@/components/brand/logo';
 import { Button } from '@/components/ui/button';
@@ -48,6 +48,7 @@ const platformNav: NavGroup[] = [
       { to: '/app/platform/users', label: 'Users', icon: LuUsers },
       { to: '/app/platform/audit', label: 'Audit log', icon: LuFileClock },
       { to: '/app/platform/privacy', label: 'Privacy requests', icon: LuShieldCheck },
+      { to: '/app/platform/errors', label: 'Errors', icon: LuBug },
     ],
   },
 ];
@@ -69,6 +70,7 @@ const orgNav = (base: string): NavGroup[] => [
       { to: `${base}/profile`, label: 'My profile', icon: LuIdCard, perms: ['student.profile.update.own', 'student.profile.read.own'] },
       { to: `${base}/students`, label: 'Students', icon: LuGraduationCap, perms: ['student.profile.read'] },
       { to: `${base}/students/import`, label: 'Bulk import', icon: LuUpload, perms: ['student.create'] },
+      { to: `${base}/students/marks`, label: 'Load marks', icon: LuFileSpreadsheet, perms: ['student.update'], userType: 'ORGANIZATION_STAFF' },
     ],
   },
   {
@@ -85,12 +87,15 @@ const orgNav = (base: string): NavGroup[] => [
     title: 'Placements',
     items: [
       { to: `${base}/opportunities`, label: 'Opportunities', icon: LuRocket, perms: ['placement.application.apply'] },
+      { to: `${base}/plan`, label: 'My plan', icon: LuMapPinned, perms: ['placement.application.apply'], userType: 'STUDENT_ALUMNI' },
       { to: `${base}/my-offers`, label: 'My offers', icon: LuGift, perms: ['placement.application.apply'] },
       { to: `${base}/placements`, label: 'Overview', icon: LuChartColumn, perms: ['placement.application.read'], userType: 'ORGANIZATION_STAFF', end: true },
       { to: `${base}/drives`, label: 'Drives', icon: LuBriefcase, perms: ['placement.drive.read'], userType: 'ORGANIZATION_STAFF' },
       { to: `${base}/offers`, label: 'Offers', icon: LuTrophy, perms: ['placement.offer.manage', 'placement.application.read'], userType: 'ORGANIZATION_STAFF' },
       // Shown only where the college has the company drive add-on on (see below).
       { to: `${base}/campus-visits`, label: 'Campus visits', icon: LuCalendarRange, perms: ['placement.drive.manage'], userType: 'ORGANIZATION_STAFF' },
+      { to: `${base}/placements/check-on`, label: 'Students to check on', icon: LuHeartHandshake, perms: ['student.profile.read'], userType: 'ORGANIZATION_STAFF' },
+      { to: `${base}/placements/seasons`, label: 'Seasons', icon: LuCalendarRange, perms: ['placement.application.read'], userType: 'ORGANIZATION_STAFF' },
       { to: `${base}/placements/policy`, label: 'Placement policy', icon: LuScale, perms: ['placement.policy.manage'] },
     ],
   },
@@ -104,6 +109,7 @@ const orgNav = (base: string): NavGroup[] => [
       { to: `${base}/assessments`, label: 'Assessments', icon: LuListChecks, perms: ['assessment.manage', 'assessment.results.read', 'assessment.attempt'] },
       { to: `${base}/questions`, label: 'Question bank', icon: LuCircleHelp, perms: ['assessment.manage'] },
       { to: `${base}/interviews`, label: 'Mock interviews', icon: LuMessagesSquare, perms: ['interview.ai.practice', 'interview.ai.manage', 'interview.ai.review'] },
+      { to: `${base}/experiences`, label: 'Interview experiences', icon: LuNotebookPen, perms: ['placement.drive.read', 'alumni.read'] },
     ],
   },
   {
@@ -115,7 +121,11 @@ const orgNav = (base: string): NavGroup[] => [
   },
   {
     title: 'Communication',
-    items: [{ to: `${base}/announcements`, label: 'Announcements', icon: LuMegaphone }],
+    items: [
+      { to: `${base}/announcements`, label: 'Announcements', icon: LuMegaphone },
+      { to: `${base}/ask`, label: 'Ask the placement office', icon: LuCircleHelp, perms: ['placement.application.apply'], userType: 'STUDENT_ALUMNI' },
+      { to: `${base}/ask`, label: 'Student questions', icon: LuCircleHelp, perms: ['placement.drive.manage'], userType: 'ORGANIZATION_STAFF' },
+    ],
   },
   {
     title: 'Insights',
@@ -147,6 +157,12 @@ function useTheme() {
     localStorage.setItem('etpo-theme', dark ? 'dark' : 'light');
   }, [dark]);
   return { dark, toggle: () => setDark((d) => !d) };
+}
+
+function OfflineBanner() {
+  const at = useOfflineNotice();
+  if (!at) return null;
+  return <div role="status" className="border-b border-warning/35 bg-warning/10 px-4 py-2 text-center text-sm">You are offline. Showing the copy saved on this device at {new Date(at).toLocaleString()}. Applying, saving and other actions need a connection.</div>;
 }
 
 export function AppLayout() {
@@ -201,6 +217,9 @@ export function AppLayout() {
 
   const activeMemberships = user?.memberships.filter((m) => m.status === 'ACTIVE' && m.organization.status === 'ACTIVE') ?? [];
   const contextLabel = isPlatform ? 'Platform console' : orgMe ? orgMe.organization.name : recruiterAccount ? recruiterAccount.company.name : 'Personal';
+
+  // The longest matching address wins, so "Load marks" doesn't also light up "Students".
+  const here = groups.flatMap((g) => g.items).filter((i) => pathname === i.to || (!i.end && pathname.startsWith(`${i.to}/`))).sort((a, b) => b.to.length - a.to.length)[0]?.to;
 
   const sidebar = (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -259,16 +278,16 @@ export function AppLayout() {
                   <NavLink
                     to={i.to}
                     end={i.end}
-                    className={({ isActive }) =>
+                    className={() =>
                       cn(
                         'flex items-center gap-2.5 rounded-md px-2.5 py-1.5 text-[13.5px] font-medium transition-colors',
-                        isActive ? 'bg-sidebar-active text-white' : 'text-sidebar-foreground/85 hover:bg-white/5 hover:text-white',
+                        i.to === here ? 'bg-sidebar-active text-white' : 'text-sidebar-foreground/85 hover:bg-white/5 hover:text-white',
                       )
                     }
                   >
-                    {({ isActive }) => (
+                    {() => (
                       <>
-                        <i.icon className={cn('size-4', isActive ? 'text-teal' : 'text-sidebar-muted')} />
+                        <i.icon className={cn('size-4', i.to === here ? 'text-teal' : 'text-sidebar-muted')} />
                         {i.label}
                       </>
                     )}
@@ -346,9 +365,9 @@ export function AppLayout() {
           </div>
         </header>
         {user && !user.emailVerified && <VerifyEmailBanner />}
+        <OfflineBanner />
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8">
           <Outlet />
-          <ConsentGate />
         </main>
       </div>
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} groups={groups} />
@@ -359,6 +378,7 @@ export function AppLayout() {
 const SEGMENT_LABELS: Record<string, string> = {
   platform: 'Platform', requests: 'Registration requests', organizations: 'Organizations', users: 'Users', audit: 'Audit log', privacy: 'Privacy requests',
   members: 'Members', invitations: 'Invitations', roles: 'Roles', 'role-history': 'Assignment history', academics: 'Academic structure',
+  errors: 'Errors', seasons: 'Seasons', 'check-on': 'Students to check on', day: 'Drive day', marks: 'Load marks', plan: 'My plan', experiences: 'Interview experiences', ask: 'Questions',
   settings: 'Settings', notifications: 'Notifications', account: 'Account', join: 'Join an organization', new: 'New',
   students: 'Students', profile: 'My profile', import: 'Bulk import', alumni: 'Alumni', directory: 'Directory', mentorship: 'Mentorship',
   referrals: 'Referrals', events: 'Events', me: 'My alumni profile',
@@ -398,8 +418,8 @@ function Breadcrumbs({ orgName, recruiterCompany }: { orgName?: string; recruite
     <nav aria-label="Breadcrumb" className="min-w-0">
       <ol className="flex items-center gap-1.5 truncate text-[13px]">
         {crumbs.map((c, i) => (
-          <li key={c.to} className="flex min-w-0 items-center gap-1.5">
-            {i > 0 && <span className="text-muted-foreground/60">/</span>}
+          <li key={c.to} className={cn('min-w-0 items-center gap-1.5', i === crumbs.length - 1 ? 'flex' : 'hidden sm:flex')}>
+            {i > 0 && <span className="hidden text-muted-foreground/60 sm:inline">/</span>}
             {i === crumbs.length - 1 ? (
               <span className="truncate font-medium text-foreground">{c.label}</span>
             ) : (

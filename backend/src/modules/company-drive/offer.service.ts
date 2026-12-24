@@ -17,6 +17,7 @@ import { deleteStoredFile, storeFile } from '../../services/storage/index.js';
 import { membershipScopeWhere, type OrgContext } from '../../rbac/context.js';
 import type { RecruiterContext } from '../recruiters/recruiters.service.js';
 import { assertStaff, loadDrive } from '../placements/drives.service.js';
+import { bondFields, bondOrder, bondOrderMessage, pickBond, type Bond } from '../placements/bond.js';
 import { createOffer } from '../placements/offers.service.js';
 import { companyDrive, isEnabled, officeUserIds } from './company-drive.service.js';
 
@@ -27,11 +28,12 @@ export const offerProposalBody = z.object({
   stipendMonthly: z.number().int().min(0).max(10_000_000).nullable().optional(),
   location: z.string().trim().max(120).nullable().optional(),
   joiningDate: z.coerce.date().nullable().optional(),
-});
+  ...bondFields,
+}).refine(bondOrder, bondOrderMessage);
 export const offerDecisionBody = z.object({ approve: z.boolean(), note: z.string().trim().max(500).optional() });
 
-const terms = (p: { title: string; ctcLpa: number | null; stipendMonthly: number | null; location: string | null; joiningDate: Date | null }) => ({
-  title: p.title, ctcLpa: p.ctcLpa, stipendMonthly: p.stipendMonthly, location: p.location, joiningDate: p.joiningDate,
+const terms = (p: { title: string; ctcLpa: number | null; stipendMonthly: number | null; location: string | null; joiningDate: Date | null } & Bond) => ({
+  title: p.title, ctcLpa: p.ctcLpa, stipendMonthly: p.stipendMonthly, location: p.location, joiningDate: p.joiningDate, ...pickBond(p),
 });
 
 async function granted(rc: RecruiterContext, driveId: string) {
@@ -51,7 +53,7 @@ export async function companyView(rc: RecruiterContext, driveId: string) {
     prisma.driveApplication.findMany({
       where: { driveId, status: 'SELECTED', releasedToRecruiterAt: { not: null } },
       orderBy: { membership: { user: { fullName: 'asc' } } },
-      select: { id: true, ...candidateName, offers: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, title: true, ctcLpa: true, stipendMonthly: true, location: true, joiningDate: true, status: true, respondedAt: true, joinedAt: true, offerLetterFileId: true } } },
+      select: { id: true, ...candidateName, offers: { orderBy: { createdAt: 'desc' }, take: 1, select: { id: true, title: true, ctcLpa: true, stipendMonthly: true, location: true, joiningDate: true, bondMonths: true, bondAmount: true, bondDocuments: true, bondNote: true, status: true, respondedAt: true, joinedAt: true, offerLetterFileId: true } } },
     }),
     prisma.companyOfferProposal.findMany({ where: { driveId, companyId: rc.companyId }, orderBy: { createdAt: 'desc' } }),
   ]);
@@ -136,10 +138,9 @@ async function inScope(ctx: OrgContext, driveId: string) {
   await loadDrive(ctx, driveId);
   const scope = membershipScopeWhere(ctx, 'placement.offer.manage');
   if (!scope) throw forbidden();
-  const [proposals, apps] = await Promise.all([
-    prisma.companyOfferProposal.findMany({ where: { driveId, organizationId: ctx.organizationId, status: { not: 'WITHDRAWN' } }, orderBy: { createdAt: 'desc' } }),
-    prisma.driveApplication.findMany({ where: { driveId, membership: scope }, select: { id: true, membershipId: true, ...candidateName } }),
-  ]);
+  const proposals = await prisma.companyOfferProposal.findMany({ where: { driveId, organizationId: ctx.organizationId, status: { not: 'WITHDRAWN' } }, orderBy: { createdAt: 'desc' }, take: 2000 });
+  // Only the applicants who have a proposal are loaded, not every applicant of the drive.
+  const apps = await prisma.driveApplication.findMany({ where: { driveId, membership: scope, id: { in: proposals.map((p) => p.applicationId) } }, select: { id: true, membershipId: true, ...candidateName } });
   const byId = new Map(apps.map((a) => [a.id, a]));
   return proposals.filter((p) => byId.has(p.applicationId)).map((p) => ({ p, app: byId.get(p.applicationId)! }));
 }

@@ -18,6 +18,20 @@ alumniRouter.patch(
   asyncHandler(async (req, res) => res.json(await svc.updateMyAlumniProfile(ctxOf(req), req.body))),
 );
 alumniRouter.post(
+  '/alumni/me/confirm',
+  asyncHandler(async (req, res) => {
+    await svc.confirmMyDetails(ctxOf(req));
+    res.status(204).end();
+  }),
+);
+alumniRouter.get('/alumni/details-health', requirePermission('alumni.read'), asyncHandler(async (req, res) => res.json(await svc.detailsHealth(ctxOf(req)))));
+alumniRouter.post(
+  '/alumni/ask-to-confirm',
+  requirePermission('announcement.create'),
+  validate({ body: z.object({ graduationYear: z.number().int().min(1950).max(2100).nullish() }) }),
+  asyncHandler(async (req, res) => res.json(await svc.askToConfirm(ctxOf(req), req.body.graduationYear ?? null, req))),
+);
+alumniRouter.post(
   '/alumni/me/employments',
   validate({ body: svc.employmentBody }),
   asyncHandler(async (req, res) => res.status(201).json(await svc.addEmployment(ctxOf(req), req.body))),

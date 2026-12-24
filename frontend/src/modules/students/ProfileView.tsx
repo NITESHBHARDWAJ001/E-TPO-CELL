@@ -17,6 +17,7 @@ import type { ChangeLogEntry, ProfileResponse, SectionItem, SectionKey, ShareSec
 import type { Paged } from '@/types/api';
 import { FormDialog, type FieldDef } from './form';
 import { ResumeAnalysisDialog } from './ResumeAnalysisDialog';
+import { BuildResumeDialog, RecordsPanel } from './RecordsPanel';
 
 // ───────────────────────── Section definitions ─────────────────────────
 
@@ -318,7 +319,7 @@ function ProfileBody({ data, orgId, target, queryKey, headerExtra }: { data: Pro
         </TabsList>
 
         <TabsContent value="profile" className="mt-4">
-          <div className="grid gap-5 lg:grid-cols-[1fr_300px]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[1fr_300px]">
             <div className="space-y-5">
               <Card>
                 <SectionHeader icon={<LuUserRound />} title="About" description="Contact and links. Contact details are never shown on a shared profile." action={canEdit && <Button size="sm" variant="outline" onClick={() => setDialog('basics')}><LuPencil /> Edit</Button>} />
@@ -337,7 +338,7 @@ function ProfileBody({ data, orgId, target, queryKey, headerExtra }: { data: Pro
               </Card>
 
               <Card>
-                <SectionHeader icon={<LuGraduationCap />} title="Academics" description="Verification-sensitive: these are what the placement office checks." action={canEdit && <Button size="sm" variant="outline" onClick={() => setDialog('academics')}><LuPencil /> Edit</Button>} />
+                <SectionHeader icon={<LuGraduationCap />} title="Academics" description={p?.marksLockedAt ? 'Confirmed by the college. Marks it filled in can only be changed by the office.' : 'These are what the placement office checks.'} action={canEdit && <Button size="sm" variant="outline" onClick={() => setDialog('academics')}><LuPencil /> Edit</Button>} />
                 <CardContent>
                   <KeyValue
                     items={[
@@ -372,6 +373,7 @@ function ProfileBody({ data, orgId, target, queryKey, headerExtra }: { data: Pro
             </div>
 
             <aside className="space-y-5">
+              <RecordsPanel data={data} base={base} onChange={refresh} />
               <Card>
                 <CardHeader>
                   <CardTitle className="flex items-center gap-2"><LuSparkles className="size-4 text-teal" /> Profile strength</CardTitle>
@@ -429,12 +431,12 @@ function ProfileBody({ data, orgId, target, queryKey, headerExtra }: { data: Pro
 
 function SectionHeader({ icon, title, description, action }: { icon: ReactNode; title: string; description?: string; action?: ReactNode }) {
   return (
-    <CardHeader className="flex flex-row items-start justify-between gap-3 space-y-0">
-      <div className="min-w-0">
+    <CardHeader className="flex flex-row flex-wrap items-start justify-between gap-3 space-y-0 sm:flex-nowrap">
+      <div className="min-w-0 flex-1 basis-56">
         <CardTitle className="flex items-center gap-2 [&_svg]:size-4 [&_svg]:text-muted-foreground">{icon} {title}</CardTitle>
         {description && <CardDescription>{description}</CardDescription>}
       </div>
-      {action}
+      {action && <div className="flex shrink-0 flex-wrap gap-2">{action}</div>}
     </CardHeader>
   );
 }
@@ -526,6 +528,7 @@ function VerifyActions({ orgId, target, onDone }: { orgId: string; target: strin
 function ResumesPanel({ resumes, base, orgId, canEdit, onChange }: { resumes: StudentProfile['resumes']; base: string; orgId: string; canEdit: boolean; onChange: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
+  const [building, setBuilding] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [reviewing, setReviewing] = useState<{ id: string; version: number } | null>(null);
   const upload = async (file: File | undefined) => {
@@ -555,19 +558,20 @@ function ResumesPanel({ resumes, base, orgId, canEdit, onChange }: { resumes: St
         action={canEdit && (
           <>
             <input ref={input} type="file" accept="application/pdf" className="hidden" onChange={(e) => upload(e.target.files?.[0])} aria-label="Choose a PDF résumé" />
+            <Button size="sm" variant="outline" onClick={() => setBuilding(true)}><LuFileText /> Make from profile</Button>
             <Button size="sm" onClick={() => input.current?.click()} loading={uploading}><LuUpload /> Upload PDF</Button>
           </>
         )}
       />
       <CardContent className="pt-0">
         {!resumes.length ? (
-          <EmptyState icon={<LuFileText />} title="No résumé uploaded" description={canEdit ? 'Upload a PDF. Your first upload becomes the primary résumé.' : 'This student has not uploaded a résumé.'} />
+          <EmptyState icon={<LuFileText />} title="No résumé uploaded" description={canEdit ? 'Upload a PDF, or make one from the profile. The first one becomes the primary résumé.' : 'This student has not uploaded a résumé.'} />
         ) : (
           <ul className="divide-y">
             {resumes.map((r) => (
               <li key={r.id} className="flex flex-wrap items-center gap-3 py-3 text-sm">
                 <LuFileText className="size-5 text-muted-foreground" />
-                <div className="min-w-0 flex-1">
+                <div className="min-w-0 flex-1 basis-[calc(100%-2rem)] sm:basis-0">
                   <div className="flex flex-wrap items-center gap-2 font-medium">
                     Version {r.version}{r.label ? ` · ${r.label}` : ''}
                     {r.isPrimary && <Badge tone="primary"><LuStar className="size-3" /> Primary</Badge>}
@@ -583,6 +587,7 @@ function ResumesPanel({ resumes, base, orgId, canEdit, onChange }: { resumes: St
           </ul>
         )}
       </CardContent>
+      {building && <BuildResumeDialog base={base} onClose={() => setBuilding(false)} onDone={onChange} />}
       {reviewing && <ResumeAnalysisDialog open onOpenChange={(o) => !o && setReviewing(null)} base={base} resumeId={reviewing.id} version={reviewing.version} canEdit={canEdit} onSkillsAdded={onChange} />}
       <ConfirmDialog open={!!removing} onOpenChange={(o) => !o && setRemoving(null)} title="Delete this résumé version?" description="The file is permanently removed." destructive confirmLabel="Delete" loading={del.isPending} onConfirm={() => removing && del.mutate(removing)} />
     </Card>
@@ -615,7 +620,7 @@ function SharingPanel({ profile, base, onChange, canEdit }: { profile: StudentPr
     onError: (e) => toast.error(errorMessage(e)),
   });
   return (
-    <div className="grid gap-5 lg:grid-cols-[1fr_320px]">
+    <div className="grid grid-cols-[minmax(0,1fr)] gap-5 lg:grid-cols-[1fr_320px]">
       <Card>
         <SectionHeader icon={<LuShare2 />} title="Public profile link" description="Share a read-only profile with recruiters. Your email, phone, date of birth and résumé files are never included." />
         <CardContent className="space-y-4 pt-0">

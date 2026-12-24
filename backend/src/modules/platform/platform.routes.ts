@@ -4,6 +4,7 @@ import { asyncHandler, cuidParam, paginationQuery } from '../../lib/http.js';
 import { authenticate, authOf, requirePlatformAdmin } from '../../middleware/auth.js';
 import { validate } from '../../middleware/validate.js';
 import { emailSchema } from '../auth/auth.schemas.js';
+import { resetByAdmin } from '../auth/two-factor.service.js';
 import * as svc from './platform.service.js';
 
 export const platformRouter = Router();
@@ -90,6 +91,30 @@ platformRouter.post(
   validate({ params: idParams, body: z.object({ status: z.enum(['ACTIVE', 'DISABLED']) }) }),
   asyncHandler(async (req, res) => {
     await svc.setUserStatus(req.params.id!, req.body.status, authOf(req).userId, req);
+    res.json({ ok: true });
+  }),
+);
+
+platformRouter.post(
+  '/users/:id/two-factor/reset',
+  validate({ params: idParams, body: z.object({ note }) }),
+  asyncHandler(async (req, res) => {
+    await resetByAdmin(req.params.id!, authOf(req).userId, req.body.note, req);
+    res.json({ ok: true });
+  }),
+);
+
+// ── Errors ──
+platformRouter.get(
+  '/errors',
+  validate({ query: paginationQuery.extend({ status: z.enum(['open', 'resolved']).default('open') }) }),
+  asyncHandler(async (req, res) => res.json(await svc.listErrors(req.query as never))),
+);
+platformRouter.post(
+  '/errors/:id/resolve',
+  validate({ params: idParams }),
+  asyncHandler(async (req, res) => {
+    await svc.resolveError(req.params.id!, authOf(req).userId, req);
     res.json({ ok: true });
   }),
 );

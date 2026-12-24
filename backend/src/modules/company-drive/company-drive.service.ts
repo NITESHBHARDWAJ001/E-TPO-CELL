@@ -24,6 +24,8 @@ import { assertStaff, loadDrive } from '../placements/drives.service.js';
 export const UPDATE_KINDS = ['GENERAL', 'SCHEDULE', 'VENUE', 'DOCUMENTS', 'DELAY'] as const;
 /** Updates reach many students at once, so each drive has a daily ceiling. */
 const DAILY_LIMIT = 20;
+/** Sending to a whole drive writes one row per student, which can take longer than Prisma's 5 second default. */
+const BULK_TX = { timeout: 120_000, maxWait: 10_000 };
 /** Applications that still hear about the drive. */
 const STILL_IN = ['APPLIED', 'IN_PROCESS', 'SELECTED'];
 
@@ -152,7 +154,7 @@ export async function staffPost(ctx: OrgContext, driveId: string, authorName: st
     const recipients = await deliver(tx, u, ctx.userId);
     await audit({ action: 'company_drive.update_published', entityType: 'DriveUpdate', entityId: u.id, organizationId: ctx.organizationId, metadata: { driveId, recipients }, req }, tx);
     return { id: u.id, status: 'PUBLISHED', recipients };
-  });
+ }, BULK_TX);
 }
 
 async function pendingUpdate(ctx: OrgContext, updateId: string) {
@@ -179,7 +181,7 @@ export async function approve(ctx: OrgContext, updateId: string, req: Request) {
     await tellAuthor(tx, u, 'Your update was sent');
     await audit({ action: 'company_drive.update_approved', entityType: 'DriveUpdate', entityId: u.id, organizationId: ctx.organizationId, metadata: { driveId: u.driveId, recipients }, req }, tx);
     return { recipients };
-  });
+ }, BULK_TX);
 }
 
 export async function reject(ctx: OrgContext, updateId: string, reason: string, req: Request) {
@@ -226,26 +228,34 @@ export async function companyConsole(rc: RecruiterContext) {
       id: true, title: true, status: true, driveDate: true, applicationDeadline: true,
       delegation: { select: { allowDirectUpdates: true } },
       stages: { orderBy: { position: 'asc' }, select: { id: true, name: true, scheduledAt: true, resultsPublishedAt: true } },
-      // Only released candidates are ever counted for a company.
-      applications: { where: { releasedToRecruiterAt: { not: null }, status: { not: 'WITHDRAWN' } }, select: { status: true, currentStageId: true, results: { select: { stageId: true, outcome: true } } } },
       updates: { where: { authorKind: 'RECRUITER', status: 'PENDING' }, select: { id: true } },
     },
   });
+  // The counts are made in the database: a drive can hold tens of thousands of candidates.
+  // Only released candidates are ever counted for a company.
+  const released = (driveId: string): Prisma.DriveApplicationWhereInput => ({ driveId, releasedToRecruiterAt: { not: null }, status: { not: 'WITHDRAWN' } });
+  const ACTIVE = ['APPLIED', 'IN_PROCESS'] as const;
+  const counted = await Promise.all(drives.map(async (d) => {
+    const [byStatus, atStage, undecided] = await Promise.all([
+      prisma.driveApplication.groupBy({ by: ['status'], where: released(d.id), _count: { _all: true } }),
+      prisma.driveApplication.groupBy({ by: ['currentStageId'], where: { ...released(d.id), status: { in: [...ACTIVE] } }, _count: { _all: true } }),
+      Promise.all(d.stages.map((s) => prisma.driveApplication.count({ where: { ...released(d.id), status: { in: [...ACTIVE] }, currentStageId: s.id, NOT: { results: { some: { stageId: s.id, outcome: { not: 'PENDING' } } } } } }))),
+    ]);
+    return { byStatus, atStage, undecided };
+  }));
   return {
     organization: { id: rc.organizationId, name: rc.organizationName },
-    drives: drives.map(({ applications, delegation, stages, updates, ...d }) => {
-      const active = applications.filter((a) => ['APPLIED', 'IN_PROCESS'].includes(a.status));
+    drives: drives.map(({ delegation, stages, updates, ...d }, i) => {
+      const { byStatus, atStage, undecided } = counted[i]!;
+      const n = (st: string) => byStatus.find((g) => g.status === st)?._count._all ?? 0;
       return {
         ...d,
         granted: Boolean(delegation),
-        candidates: applications.length,
-        selected: applications.filter((a) => a.status === 'SELECTED').length,
-        rejected: applications.filter((a) => a.status === 'REJECTED').length,
+        candidates: byStatus.reduce((t, g) => t + g._count._all, 0),
+        selected: n('SELECTED'),
+        rejected: n('REJECTED'),
         pendingUpdates: updates.length,
-        stages: stages.map((s) => {
-          const here = active.filter((a) => a.currentStageId === s.id);
-          return { ...s, atStage: here.length, undecided: here.filter((a) => !a.results.some((r) => r.stageId === s.id && r.outcome !== 'PENDING')).length };
-        }),
+        stages: stages.map((s, j) => ({ ...s, atStage: atStage.find((g) => g.currentStageId === s.id)?._count._all ?? 0, undecided: undecided[j]! })),
       };
     }),
   };
@@ -284,7 +294,7 @@ export async function companyPost(rc: RecruiterContext, driveId: string, input: 
     }
     await audit({ action: direct ? 'company_drive.update_published' : 'company_drive.update_submitted', entityType: 'DriveUpdate', entityId: u.id, organizationId: rc.organizationId, actorUserId: rc.userId, metadata: { driveId, recipients }, req }, tx);
     return { id: u.id, status: direct ? 'PUBLISHED' : 'PENDING', recipients };
-  });
+ }, BULK_TX);
 }
 
 export async function companyWithdraw(rc: RecruiterContext, driveId: string, updateId: string, req: Request) {

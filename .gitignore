@@ -30,6 +30,7 @@ uploads/
 *.sqlite
 *.db
 backup*.sql
+backups/
 
 # Logs, editors and operating system files
 *.log
@@ -42,3 +43,6 @@ Thumbs.db
 
 # Local tool settings
 .claude/
+
+# local launch video renders
+brag-output/

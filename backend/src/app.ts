@@ -8,7 +8,7 @@ import { logger } from './config/logger.js';
 import { redactUrl } from './lib/redact-url.js';
 import { prisma } from './lib/prisma.js';
 import { errorHandler, notFoundHandler } from './middleware/error.js';
-import { globalLimiter } from './middleware/security.js';
+import { globalLimiter, networkLimiter } from './middleware/security.js';
 import { googleCallbackRouter } from './modules/integrations/integrations.routes.js';
 import { authRouter } from './modules/auth/auth.routes.js';
 import { privacyAdminRouter, privacyRouter } from './modules/privacy/privacy.routes.js';
@@ -50,7 +50,7 @@ export function createApp() {
       },
     }));
   }
-  app.use('/api', globalLimiter);
+  app.use('/api', networkLimiter, globalLimiter);
 
   app.get('/api/health', (_req, res) => res.json({ status: 'ok', time: new Date().toISOString() }));
   app.get('/api/health/ready', async (_req, res) => {

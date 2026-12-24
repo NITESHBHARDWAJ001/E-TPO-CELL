@@ -289,7 +289,7 @@ function Sessions() {
 interface OrgSettings {
   id: string; name: string; shortName: string | null; website: string | null; contactEmail: string; contactPhone: string | null;
   addressLine: string | null; city: string | null; state: string | null; postalCode: string | null; affiliation: string | null; accreditation: string | null;
-  settings: { verification: { allowedEmailDomains: string[]; autoApproveVerifiedDomainStudents: boolean; requireStudentId: boolean; allowStaffJoinRequests: boolean } };
+  settings: { timeZone?: string; verification: { allowedEmailDomains: string[]; autoApproveVerifiedDomainStudents: boolean; requireStudentId: boolean; allowStaffJoinRequests: boolean } };
 }
 
 export function SettingsPage() {
@@ -335,7 +335,7 @@ function Settings() {
   return (
     <>
       <PageHeader title="Organization settings" description={editable ? undefined : 'You can view these settings. Editing requires organization.settings.manage.'} actions={editable && <Button loading={save.isPending} onClick={() => save.mutate()}>Save settings</Button>} />
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-6 lg:grid-cols-2">
         <Card>
           <CardHeader><CardTitle>Profile</CardTitle></CardHeader>
           <CardContent className="grid gap-4 sm:grid-cols-2">
@@ -350,6 +350,7 @@ function Settings() {
             {text('postalCode', 'Postal code')}
             {text('affiliation', 'Affiliation')}
             {text('accreditation', 'Accreditation')}
+            <Field label="Time zone" htmlFor="tz" hint="Times in reminders and exported sheets use this."><Select id="tz" disabled={!editable} value={form.settings.timeZone ?? 'Asia/Kolkata'} onChange={(e) => setForm({ ...form, settings: { ...form.settings, timeZone: e.target.value } })}>{[...new Set([form.settings.timeZone ?? 'Asia/Kolkata', 'Asia/Kolkata', ...Intl.supportedValuesOf('timeZone')])].map((z) => <option key={z}>{z}</option>)}</Select></Field>
           </CardContent>
         </Card>
         <Card>

@@ -10,14 +10,14 @@ export function tables(rep: Report): Table[] {
   const r = rep as R;
   const t: Table[] = [
     { key: 'summary', title: 'Placement summary', columns: ['Measure', 'Value'], rows: [
-      ['Students', r.placement.students], ['Unique students placed', r.placement.uniquePlaced], ['Total offers', r.placement.totalOffers], ['Placement rate (%)', r.placement.placementRate],
-      ['Students with multiple offers', r.placement.multipleOfferStudents], ['Off-campus offers', r.placement.offCampusOffers],
+      ['Students', r.placement.students], ['Looking for a job', r.placement.looking], ['Students with a job offer', r.placement.offeredStudents], ['Students placed (accepted or joined)', r.placement.uniquePlaced], ['Students joined', r.placement.joined], ['Total job offers', r.placement.totalOffers], ['Placement rate (% of those looking)', r.placement.placementRate],
+      ['Students with multiple offers', r.placement.multipleOfferStudents], ['Off-campus offers', r.placement.offCampus], ['Students with an internship', r.placement.internshipStudents],
       ['Highest CTC (LPA)', r.placement.highestCtcLpa], ['Average CTC (LPA)', r.placement.averageCtcLpa], ['Median CTC (LPA)', r.placement.medianCtcLpa],
     ] },
-    { key: 'departments', title: 'Placement by department', columns: ['Department', 'Students', 'Placed', 'Offers', 'Rate (%)'], rows: r.placement.byDepartment.map((d: R) => [d.name, d.students, d.placed, d.offers, d.rate]) },
-    { key: 'batches', title: 'Placement by batch', columns: ['Batch', 'Students', 'Placed', 'Offers', 'Rate (%)'], rows: r.placement.byBatch.map((d: R) => [d.name, d.students, d.placed, d.offers, d.rate]) },
+    { key: 'departments', title: 'Placement by department', columns: ['Department', 'Students', 'Looking', 'Placed', 'Offers', 'Rate (%)'], rows: r.placement.byDepartment.map((d: R) => [d.name, d.students, d.looking, d.placed, d.offers, d.rate]) },
+    { key: 'batches', title: 'Placement by batch', columns: ['Batch', 'Students', 'Looking', 'Placed', 'Offers', 'Rate (%)'], rows: r.placement.byBatch.map((d: R) => [d.name, d.students, d.looking, d.placed, d.offers, d.rate]) },
     { key: 'recruiters', title: 'Top recruiters', columns: ['Company', 'Offers', 'Students'], rows: r.placement.topRecruiters.map((d: R) => [d.name, d.offers, d.students]) },
-    { key: 'ctc-bands', title: 'Offers by CTC band', columns: ['Band', 'Offers'], rows: r.placement.ctcBands.map((d: R) => [d.label, d.offers]) },
+    { key: 'ctc-bands', title: 'Placed students by CTC band', columns: ['Band', 'Students'], rows: r.placement.ctcBands.map((d: R) => [d.label, d.offers]) },
     { key: 'funnel', title: 'Application funnel', columns: ['Status', 'Applications'], rows: r.funnel.byStatus.map((d: R) => [d.status, d.count]) },
     { key: 'readiness', title: 'Profile readiness', columns: ['Measure', 'Students'], rows: [...r.readiness.completeness.map((d: R) => [`Completeness ${d.label}`, d.students]), ...r.readiness.verification.map((d: R) => [`Verification ${d.status}`, d.count])] },
     { key: 'skills', title: 'Top skills on profiles', columns: ['Skill', 'Students'], rows: r.readiness.topSkills.map((d: R) => [d.name, d.students]) },
@@ -63,7 +63,7 @@ export async function toPdf(rep: Report, orgName: string) {
   text(`${orgName}: placement and readiness report`, M, 16, bold); y -= 20;
   const f = r.filters as R;
   text(`Generated ${new Date(r.generatedAt).toUTCString()}  |  Scope: ${r.level === 'ORGANIZATION' ? 'whole organisation' : 'your departments'}${f.batchId || f.departmentId ? '  |  filtered' : ''}`, M, 8.5, font, rgb(0.4, 0.4, 0.45)); y -= 10;
-  text('Aggregates only. Placed = distinct students with a live offer; offers are counted separately.', M, 8.5, font, rgb(0.4, 0.4, 0.45)); y -= 22;
+  text('Aggregates only. Placed = students who accepted or joined a job. Offers and internships are counted separately.', M, 8.5, font, rgb(0.4, 0.4, 0.45)); y -= 22;
   for (const t of tables(rep)) {
     const colW = (W - 2 * M) / t.columns.length;
     ensure(40 + Math.min(t.rows.length, 2) * 16);

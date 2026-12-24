@@ -12,6 +12,7 @@
  */
 import type { Request } from 'express';
 import type { Prisma } from '@prisma/client';
+import { bondFields, bondOrder, bondOrderMessage, pickBond } from '../placements/bond.js';
 import { z } from 'zod';
 import { prisma } from '../../lib/prisma.js';
 import { randomToken, sha256 } from '../../lib/crypto.js';
@@ -22,7 +23,7 @@ import { appLink, sendEmailSafe } from '../../services/email/index.js';
 import type { OrgContext } from '../../rbac/context.js';
 import { eligibilityRule } from '../placements/eligibility.js';
 import { addFeedback, recordResults } from '../placements/applications.service.js';
-import { LIVE_OFFER_STATUSES } from '../placements/facts.js';
+import { activeBacklogs, LIVE_OFFER_STATUSES } from '../placements/facts.js';
 import { EMPLOYMENT_TYPES, feedbackBody, resultsBody, stageInput, type ReleasableField } from '../placements/placements.schemas.js';
 
 // ───────────────────────── Staff: management ─────────────────────────
@@ -237,6 +238,7 @@ export const proposeDriveBody = z
     ctcMaxLpa: z.number().min(0).max(1000).nullable().optional(),
     stipendMonthly: z.number().int().min(0).max(10_000_000).nullable().optional(),
     compensationNote: z.string().trim().max(500).nullable().optional(),
+    ...bondFields,
     requiredSkills: z.array(z.string().trim().min(1).max(60)).max(30).default([]),
     openings: z.number().int().min(1).max(100000).nullable().optional(),
     applicationDeadline: z.coerce.date().nullable().optional(),
@@ -244,6 +246,7 @@ export const proposeDriveBody = z
     eligibilityRules: z.array(recruiterRule).max(20).default([]),
     stages: z.array(stageInput).min(1).max(12),
   })
+  .refine(bondOrder, bondOrderMessage)
   .refine((v) => v.ctcMinLpa == null || v.ctcMaxLpa == null || v.ctcMinLpa <= v.ctcMaxLpa, { message: 'Minimum CTC cannot exceed maximum CTC', path: ['ctcMaxLpa'] });
 
 export async function proposeDrive(rc: RecruiterContext, input: z.infer<typeof proposeDriveBody>, req: Request) {
@@ -262,6 +265,7 @@ export async function proposeDrive(rc: RecruiterContext, input: z.infer<typeof p
         ctcMaxLpa: d.ctcMaxLpa ?? null,
         stipendMonthly: d.stipendMonthly ?? null,
         compensationNote: d.compensationNote ?? null,
+        ...pickBond(d),
         requiredSkills: d.requiredSkills,
         openings: d.openings ?? null,
         applicationDeadline: d.applicationDeadline ?? null,
@@ -296,7 +300,7 @@ function releasedView(fields: Set<ReleasableField>, a: Prisma.DriveApplicationGe
     status: a.status,
     currentStageId: a.currentStageId,
     contact: fields.has('CONTACT') ? { email: m.user.email, phone: p?.phone ?? null } : null,
-    academics: fields.has('ACADEMICS') && p ? { cgpa: p.cgpa, cgpaScale: p.cgpaScale, tenthPercent: p.tenthPercent, twelfthPercent: p.twelfthPercent, diplomaPercent: p.diplomaPercent, activeBacklogs: p.backlogs.filter((b) => !b.cleared).length } : null,
+    academics: fields.has('ACADEMICS') && p ? { cgpa: p.cgpa, cgpaScale: p.cgpaScale, tenthPercent: p.tenthPercent, twelfthPercent: p.twelfthPercent, diplomaPercent: p.diplomaPercent, activeBacklogs: activeBacklogs(p), marksFromCollege: Boolean(p.marksLockedAt) } : null,
     skills: fields.has('SKILLS') && p ? p.skills.map((s) => ({ name: s.name, proficiency: s.proficiency })) : null,
     projects: fields.has('PROJECTS') && p ? p.projects.map((x) => ({ title: x.title, description: x.description, techStack: x.techStack, projectUrl: x.projectUrl, repoUrl: x.repoUrl })) : null,
     experiences: fields.has('EXPERIENCE') && p ? p.experiences.map((x) => ({ role: x.role, organization: x.organization, kind: x.kind, startDate: x.startDate, endDate: x.endDate, isCurrent: x.isCurrent, description: x.description })) : null,
@@ -315,7 +319,7 @@ const candidateInclude = {
       batch: { select: { graduationYear: true } },
       studentProfile: {
         select: {
-          phone: true, cgpa: true, cgpaScale: true, tenthPercent: true, twelfthPercent: true, diplomaPercent: true,
+          phone: true, cgpa: true, cgpaScale: true, tenthPercent: true, twelfthPercent: true, diplomaPercent: true, officialActiveBacklogs: true, marksLockedAt: true,
           backlogs: { select: { cleared: true } },
           skills: { select: { name: true, proficiency: true }, orderBy: { name: 'asc' } },
           projects: true,
@@ -329,11 +333,28 @@ const candidateInclude = {
   interviews: { where: { status: { not: 'CANCELLED' } }, orderBy: { scheduledAt: 'asc' }, include: { feedback: true } },
 } satisfies Prisma.DriveApplicationInclude;
 
-export async function driveForRecruiter(rc: RecruiterContext, driveId: string) {
+/** The candidate list is paged: a drive can have tens of thousands of shared applicants. */
+export const candidatePageQuery = z.object({
+  page: z.coerce.number().int().min(1).max(10_000).default(1),
+  pageSize: z.coerce.number().int().min(1).max(5000).default(500),
+  stageId: z.string().min(10).max(40).optional(),
+  q: z.string().trim().max(80).optional(),
+});
+
+export async function driveForRecruiter(rc: RecruiterContext, driveId: string, paging: z.infer<typeof candidatePageQuery> = { page: 1, pageSize: 500 }) {
   const d = await recruiterDrive(rc, driveId);
-  const [stages, apps] = await Promise.all([
+  const where: Prisma.DriveApplicationWhereInput = {
+    driveId,
+    releasedToRecruiterAt: { not: null },
+    status: { not: 'WITHDRAWN' },
+    ...(paging.stageId && { currentStageId: paging.stageId, status: { in: ['APPLIED', 'IN_PROCESS'] } }),
+    ...(paging.q && { membership: { user: { fullName: { contains: paging.q, mode: 'insensitive' } } } }),
+  };
+  const [stages, apps, total, all] = await Promise.all([
     prisma.recruitmentStage.findMany({ where: { driveId }, orderBy: { position: 'asc' }, select: { id: true, name: true, kind: true, scheduledAt: true, venue: true, position: true, resultsPublishedAt: true } }),
-    prisma.driveApplication.findMany({ where: { driveId, releasedToRecruiterAt: { not: null }, status: { not: 'WITHDRAWN' } }, include: candidateInclude, orderBy: { membership: { user: { fullName: 'asc' } } } }),
+    prisma.driveApplication.findMany({ where, include: candidateInclude, orderBy: [{ membership: { user: { fullName: 'asc' } } }, { id: 'asc' }], skip: (paging.page - 1) * paging.pageSize, take: paging.pageSize }),
+    prisma.driveApplication.count({ where }),
+    prisma.driveApplication.count({ where: { driveId, releasedToRecruiterAt: { not: null }, status: { not: 'WITHDRAWN' } } }),
   ]);
   const fields = new Set(d.releasedFields as ReleasableField[]);
   const candidates = apps.map((a) => {
@@ -352,6 +373,11 @@ export async function driveForRecruiter(rc: RecruiterContext, driveId: string) {
     proposedByMe: proposedByRecruiterId === rc.recruiterId,
     stages,
     candidates,
+    /** Matching the filters, and all shared, so screens can say "showing 500 of 30,000". */
+    total,
+    totalShared: all,
+    page: paging.page,
+    pageSize: paging.pageSize,
   };
 }
 

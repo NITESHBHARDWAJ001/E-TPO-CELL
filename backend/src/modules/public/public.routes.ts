@@ -6,10 +6,12 @@ import { prisma } from '../../lib/prisma.js';
 import { asyncHandler, clientIp } from '../../lib/http.js';
 import { conflict } from '../../lib/errors.js';
 import { validate } from '../../middleware/validate.js';
-import { publicFormLimiter } from '../../middleware/security.js';
+import { lookupLimiter, publicFormLimiter, reportLimiter } from '../../middleware/security.js';
 import { audit } from '../../services/audit.js';
 import { sendEmailSafe } from '../../services/email/index.js';
 import { contactBody, registrationRequestBody } from '../organizations/organizations.schemas.js';
+import { recordError } from '../../services/errors-log.js';
+import { verifyOffer } from '../placements/offers.service.js';
 import { publicProfile } from '../students/students.service.js';
 
 export const publicRouter = Router();
@@ -93,6 +95,29 @@ publicRouter.get(
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Robots-Tag', 'noindex, nofollow');
     res.json(await publicProfile(String(req.params.token)));
+  }),
+);
+
+/** Lets anyone holding a student's link check that the offer is on the college's record. */
+publicRouter.get(
+  '/offers/verify/:code',
+  lookupLimiter,
+  validate({ params: z.object({ code: z.string().min(16).max(64).regex(/^[A-Za-z0-9_-]+$/) }) }),
+  asyncHandler(async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Robots-Tag', 'noindex, nofollow');
+    res.json(await verifyOffer(req.params.code!));
+  }),
+);
+
+/** Crashes in the browser. Personal details are stripped before anything is stored. */
+publicRouter.post(
+  '/client-errors',
+  reportLimiter,
+  validate({ body: z.object({ message: z.string().min(1).max(1000), stack: z.string().max(6000).optional(), route: z.string().max(300).optional() }) }),
+  asyncHandler(async (req, res) => {
+    await recordError({ source: 'WEB', ...req.body });
+    res.status(204).end();
   }),
 );
 

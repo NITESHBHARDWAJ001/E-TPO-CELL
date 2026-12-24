@@ -7,6 +7,7 @@ import { clientIp } from '../../lib/http.js';
 import { signAccessToken } from '../../middleware/auth.js';
 import { audit } from '../../services/audit.js';
 import { consentRequired, recordConsent } from '../privacy/consent.js';
+import { requireSecondStep } from './two-factor.service.js';
 import { listMyRecruiterAccounts } from '../recruiters/recruiters.service.js';
 import { appLink, sendEmailSafe } from '../../services/email/index.js';
 
@@ -69,7 +70,7 @@ export async function register(input: { fullName: string; email: string; passwor
   return { user, tokens: await issueSession(user.id, req) };
 }
 
-export async function login(input: { email: string; password: string }, req: Request) {
+export async function login(input: { email: string; password: string; code?: string }, req: Request) {
   const user = await prisma.user.findUnique({ where: { email: input.email } });
   const generic = unauthorized('Incorrect email or password');
   if (!user || user.deletedAt) {
@@ -82,7 +83,9 @@ export async function login(input: { email: string; password: string }, req: Req
   if (user.status !== 'ACTIVE') throw unauthorized('This account is disabled. Contact your administrator.');
 
   const ok = await verifyPassword(user.passwordHash, input.password);
-  if (!ok) {
+  // A wrong second step counts towards the same lock as a wrong password, so codes can't be guessed either.
+  const second = ok ? await requireSecondStep(user, input.code) : 'NOT_NEEDED';
+  if (!ok || second === 'WRONG') {
     const failed = user.failedLogins + 1;
     await prisma.user.update({
       where: { id: user.id },
@@ -92,6 +95,7 @@ export async function login(input: { email: string; password: string }, req: Req
       },
     });
     await audit({ action: 'auth.login_failed', entityType: 'User', entityId: user.id, actorUserId: user.id, req });
+    if (second === 'WRONG') throw unauthorized('That code is not right or was already used. Wait for the next one.');
     throw generic;
   }
 
@@ -210,6 +214,8 @@ export async function getMe(userId: string) {
       fullName: true,
       phone: true,
       emailVerifiedAt: true,
+      totpEnabledAt: true,
+      recoveryCodes: true,
       createdAt: true,
       platformAdmin: { select: { role: true } },
       memberships: {
@@ -232,6 +238,7 @@ export async function getMe(userId: string) {
     phone: user.phone,
     emailVerified: Boolean(user.emailVerifiedAt),
     createdAt: user.createdAt,
+    twoFactor: { on: Boolean(user.totpEnabledAt), recoveryCodesLeft: user.recoveryCodes.length },
     isPlatformAdmin: Boolean(user.platformAdmin),
     consentRequired: await consentRequired(user.id),
     memberships: user.memberships.map((m) => ({

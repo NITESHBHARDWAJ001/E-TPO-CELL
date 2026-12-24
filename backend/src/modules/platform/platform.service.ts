@@ -342,6 +342,7 @@ export async function listUsers(q: PaginationQuery) {
         status: true,
         emailVerifiedAt: true,
         lastLoginAt: true,
+        totpEnabledAt: true,
         createdAt: true,
         platformAdmin: { select: { id: true } },
         memberships: { select: { status: true, userType: true, organization: { select: { id: true, name: true } } } },
@@ -381,4 +382,20 @@ export async function listAuditLogs(q: PaginationQuery & { organizationId?: stri
     prisma.auditLog.count({ where }),
   ]);
   return paged(items, total, q);
+}
+
+export async function listErrors(q: PaginationQuery & { status: 'open' | 'resolved' }) {
+  const where: Prisma.ErrorEventWhereInput = { resolvedAt: q.status === 'open' ? null : { not: null }, ...(q.q ? { OR: [{ message: { contains: q.q, mode: 'insensitive' } }, { route: { contains: q.q, mode: 'insensitive' } }] } : {}) };
+  const [items, total] = await Promise.all([
+    prisma.errorEvent.findMany({ where, orderBy: { lastAt: 'desc' }, ...toSkipTake(q), omit: { fingerprint: true } }),
+    prisma.errorEvent.count({ where }),
+  ]);
+  return paged(items, total, q);
+}
+
+/** Marks a problem as dealt with. It opens again by itself if it comes back. */
+export async function resolveError(id: string, userId: string, req: Request) {
+  const done = await prisma.errorEvent.updateMany({ where: { id, resolvedAt: null }, data: { resolvedAt: new Date() } });
+  if (!done.count) throw notFound('Open error');
+  await audit({ action: 'platform.error_resolved', entityType: 'ErrorEvent', entityId: id, actorUserId: userId, req });
 }

@@ -83,7 +83,7 @@ describe.skipIf(!hasDb)('automatic reminders', () => {
     await prisma.taskAssignee.create({ data: { taskId: task.id, membershipId: s1.m.id, assignedById: staff.id } });
     await prisma.taskAssignee.create({ data: { taskId: task.id, membershipId: s2.m.id, assignedById: staff.id, status: 'COMPLETED' } });
 
-    expect(await runReminders(now)).toEqual({ interviews: 1, deadlines: 1, tasks: 1 });
+    expect(await runReminders(now)).toEqual({ interviews: 1, deadlines: 1, tasks: 1, offers: 0 });
     const by = async (userId: string, type: string) => prisma.notification.count({ where: { userId, type } });
     expect(await by(s1.u.id, 'reminder.interview')).toBe(1);
     expect(await by(s2.u.id, 'reminder.interview')).toBe(0);
@@ -92,7 +92,7 @@ describe.skipIf(!hasDb)('automatic reminders', () => {
     expect(await by(s1.u.id, 'reminder.task')).toBe(1);
     expect(await by(s2.u.id, 'reminder.task')).toBe(0); // already completed
 
-    expect(await runReminders(now)).toEqual({ interviews: 0, deadlines: 0, tasks: 0 }); // never twice
+    expect(await runReminders(now)).toEqual({ interviews: 0, deadlines: 0, tasks: 0, offers: 0 }); // never twice
     expect(await runReminders(new Date(now.getTime() + 20 * 60_000))).toMatchObject({ interviews: 0 }); // still the same 1h window
     // a cancelled interview is not reminded
     await prisma.interview.updateMany({ data: { status: 'CANCELLED' } });

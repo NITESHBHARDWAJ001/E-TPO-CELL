@@ -7,9 +7,12 @@ import { AuthProvider } from '@/lib/auth';
 import { ApiError } from '@/lib/api';
 import { TooltipProvider } from '@/components/ui/overlays';
 import { router } from '@/app/router';
+import { watchErrors } from '@/lib/report-error';
 import './index.css';
 
 if (localStorage.getItem('etpo-theme') === 'dark') document.documentElement.classList.add('dark');
+
+watchErrors();
 
 const queryClient = new QueryClient({
   defaultOptions: {

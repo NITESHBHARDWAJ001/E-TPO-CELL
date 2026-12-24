@@ -72,8 +72,8 @@ recruiterPortalRouter.get('/:rid/offers', validate({ params: rid }), asyncHandle
 recruiterPortalRouter.post('/:rid/drives', validate({ params: rid, body: svc.proposeDriveBody }), asyncHandler(async (req, res) => {
   res.status(201).json(await svc.proposeDrive(await rc(req), req.body, req));
 }));
-recruiterPortalRouter.get('/:rid/drives/:id', validate({ params: rDrive }), asyncHandler(async (req, res) => {
-  res.json(await svc.driveForRecruiter(await rc(req), req.params.id!));
+recruiterPortalRouter.get('/:rid/drives/:id', validate({ params: rDrive, query: svc.candidatePageQuery }), asyncHandler(async (req, res) => {
+  res.json(await svc.driveForRecruiter(await rc(req), req.params.id!, req.query as unknown as z.infer<typeof svc.candidatePageQuery>));
 }));
 recruiterPortalRouter.post('/:rid/drives/:id/stages/:stageId/results', validate({ params: rDrive.extend({ stageId: cuidParam }), body: resultsBody }), asyncHandler(async (req, res) => {
   res.json(await svc.recruiterResults(await rc(req), req.params.id!, req.params.stageId!, req.body.results, req));

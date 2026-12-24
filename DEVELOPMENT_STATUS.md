@@ -465,3 +465,74 @@ Verified: access and clash tests pass, frontend builds, and a browser run covere
 ## Company drive add-on: what is left
 
 Phases 1 to 8 are built. Left: the Strict test level (Safe Exam Browser), coding questions in company tests, a load test, and the legal review needed before camera and screen capture is used. The main platform's open items are in `docs/IMPLEMENTATION_CHECKLIST.md`.
+
+## Scale check (15 Dec 2026, one laptop, 30,000 students in one college)
+
+Measured on a 16-core / 15 GB laptop, one API process, local Postgres. Not a production forecast.
+
+- 300 students taking a Standard test with no pauses: about 220 writes per second, no errors, each call about 1.1 s while saturated. Real students pause, so this load is far below capacity.
+- Login (argon2) about 43 per second. Student lists 150 to 250 per second.
+- Slow at 30,000 applicants: analytics 1.5 s, placement stats 0.7 s, company console 0.85 s, company drive page 5 s and 9.6 MB (all candidates in one response, not paged).
+- Found and fixed: one update to 30,000 students failed (Prisma's 5 s transaction limit). Now allowed 120 s, notifications written in slices of 5,000 and push jobs in slices of 500. It takes about 6.5 s.
+- Open: rate limit is per IP (300 requests a minute), so a whole campus behind one address shares it; limiter is in memory, so more than one API process does not share counts; photos are on local disk unless S3 is set; the job worker is a single polling loop.
+- `backend/tests/persona-matrix.int.test.ts` prints every kind of person against 16 endpoints and asserts the hard rules.
+
+## Speed and scale work (15 Dec 2026)
+
+Done:
+- Rate limit counts each signed-in person on their own (campus Wi-Fi no longer shares one allowance); a per-address backstop of 6,000 a minute remains; sign-in allows 600 per 15 minutes per address.
+- `DB_POOL_SIZE` sets database connections per process. `npm run start:cluster` runs one API process per core (`WEB_CONCURRENCY` to limit). Not yet benchmarked against one process.
+- Company drive candidate list is paged on the server (`page`, `pageSize`, `stageId`, `q`) with total counts; the screen has search and Previous/Next. Shortlisting loads up to 5,000 and says so when there are more; its table shows 200 rows at a time.
+- Placement stats and analytics count in the database instead of loading every student. 30,000 students: stats 711 ms to 237 ms; analytics 1.55 s to 1.07 s. Both are cached for 20 to 30 seconds per person and share one computation when many ask at once (off in tests).
+- Test results show the best 1,000 attempts; photo counts come from the database. Office offers load only applicants who have a proposal.
+- Every screen is its own downloaded chunk: first-load script 925 kB (232 kB compressed) to 226 kB (59 kB).
+- Offline reading: opportunities and a student's own tasks are saved on the device (IndexedDB), shown with a notice when there is no connection, and wiped on sign-out. Nothing is written offline; actions need a connection.
+
+Not done: offline drafts and offline test-answer retry; cursor paging for audit/notification/event tables; sending to very large audiences as a background job; shared rate-limit store across servers; S3 for files; many more lists still unpaged (about 160 findMany calls without a limit, most are bulk actions that need every row).
+
+## Query check on 30,000 students (15 Dec 2026)
+
+Method: `SLOW_QUERY_MS=40` logs the statement of every database query slower than 40 ms (never values). A sweep script called 60 read endpoints as staff, student and company, and each endpoint's time and slow queries were recorded before and after the changes. The sweep script and data are not in the repository.
+
+Common problems found and fixed:
+- Everything loaded, then an `IN (30,000 ids)` list: the office test list sent every waiting candidate (1,030 ms to 20 ms; now first 100 plus a count and a name search) and the company console loaded every application with its results (428 ms to 26 ms; now counted in the database).
+- Whole student records loaded when the rules read part of them: eligibility now loads skills, backlogs and offers only when a rule uses them (1,926 ms to 1,167 ms).
+- Counting in JavaScript: placement stats and analytics (earlier), cohort demand on the discovery page is cached for 60 s.
+
+Still slow at 30,000 (all under 1.2 s, none breaks): eligibility list 1.2 s (every student is evaluated in JavaScript), discovery 0.7 s, analytics 0.5 s (first call; cached 30 s), stats 0.2 s.
+Not yet checked: endpoints that need data the load seed does not create (assessments, learning tasks, alumni, interviews), and bulk writes (import, recording round results) that run in a transaction with the 5 s default limit.
+
+## Phone and tablet check (15 Dec 2026)
+
+Checked about 45 screens at 375 px (phone) and 768 px (tablet) in the browser as office staff, student and company, looking for sideways scrolling and cut-off controls. Found and fixed: the tab bar on drive pages was cut off (now scrolls), dashboard cards were wider than the screen (grids now allow shrinking), and three button rows (home page, Add criterion, company console) now wrap. Not checked: the test-taking screen with camera and screen share on a real phone, landscape orientation, small tap targets (some links and buttons are under 32 px), and screen readers. Wide tables scroll sideways inside their box on phones rather than turning into cards.
+
+Follow-up (16 Dec 2026): on touch screens buttons, selects and fields are at least 40 px tall and checkboxes have a larger touch area (mouse layouts unchanged). Five candidate tables (office eligible and applicant lists, shortlist, office and company test results) show as labelled cards below 640 px. Text links inside sentences are still small. Checked in browser emulation only.
+
+## Public pages redesign (16 Dec 2026)
+
+The landing page is built around the placement notice board (paper and ink palette, Fraunces / Caveat / IBM Plex Mono from Google Fonts), with plain-language sections: the questions officers get, four kinds of user, what the product will not claim. Other public pages share the style. Artwork is CSS only; no third-party images. Slips on the board are labelled sample data. Removed out-of-date "In development" badges and updated the FAQ. Checked in browser at desktop and phone width, light and dark.
+
+
+## Update, 22 December 2026: placement flow, preparation and alumni work
+
+Built, with backend tests passing (262 in 32 files) and frontend tests, type-check and build clean:
+seasons and frozen figures, one-job rule, offer reply dates, result correction, recheck, clash checks, drive-day queue, students to check on, exports, marks import, career path, application pause, resume builder, My plan, calendar file, offer proof link, interview experiences, alumni detail confirmation, two-step sign-in, error log, CI file, operations guide.
+
+Not checked yet:
+- Browser check done on 23 December 2026 (staff, student, alumni, platform; mostly at phone width). Not seen on screen: season close, marks upload with a real sheet, offer accept, the live queue card on a student phone, and interview clash messages. These have backend tests only.
+- Fixed 23 December 2026: the API refuses signed-in people who have not accepted the current terms (403 CONSENT_REQUIRED). Account and privacy routes stay open. To ask everyone again, change LEGAL_VERSION in backend/src/modules/privacy/consent.ts.
+- The restore steps in docs/OPERATIONS.md, the Docker changes and the CI workflow have not been run.
+
+Left out: email, WhatsApp and SMS (as asked), regional languages, SSO, S3 storage, virus scanning.
+
+## Update, 23 December 2026: bonds, off-campus offers, questions
+
+Built, with backend tests passing (271 in 33 files) and frontend tests, type-check and build clean:
+- **Bond details** on drives, company proposals and offers: length, penalty, original documents kept, note. "Not stated" and "No bond" are kept apart. A drive's bond carries over to its offers. A student has to confirm the exact terms before accepting, and what they agreed to is kept in the audit log. Staff can edit an offer's bond; the student is told.
+- **Off-campus offers reported by students** (My offers > Report an offer): details and letter go to staff with offer access over that student (Offers > Reported by students). Staff match or add the company, then it becomes a normal off-campus offer that the student accepts or declines. Nothing counts in any figure before that.
+- **Ask the placement office** (`/ask`): private conversation between a student and the staff who cover them. Staff can share a reworded answer with every student, on the Common questions tab and on the drive's page. The student is not named.
+
+Migration `20261223090000_bond_offer_reports_office_questions` has to be applied on every server (`npm run prisma:deploy`).
+
+Browser check: report, approve, accept with a bond, ask, answer and share were done on screen. Not seen on screen: sending a reported offer back, the bond fields in the recruiter portal and company console, and notifications of these kinds as browser pushes.
+Not built: attachments in questions, assigning a question to one staff member, reported offers from alumni.

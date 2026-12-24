@@ -33,7 +33,7 @@ export const AppStatusBadge = ({ status }: { status: ApplicationStatus }) => <Ba
 const outcomeTone: Record<Outcome, 'neutral' | 'success' | 'danger' | 'warning'> = { PENDING: 'neutral', PASSED: 'success', FAILED: 'danger', ABSENT: 'danger', ON_HOLD: 'warning' };
 export const OutcomeBadge = ({ outcome }: { outcome: Outcome }) => <Badge tone={outcomeTone[outcome]}>{outcome === 'ON_HOLD' ? 'On hold' : humanize(outcome)}</Badge>;
 
-const offerTone: Record<OfferStatus, 'primary' | 'success' | 'neutral' | 'danger' | 'teal'> = { EXTENDED: 'primary', ACCEPTED: 'success', DECLINED: 'neutral', REVOKED: 'danger', JOINED: 'teal' };
+const offerTone: Record<OfferStatus, 'primary' | 'success' | 'neutral' | 'danger' | 'teal'> = { EXTENDED: 'primary', ACCEPTED: 'success', DECLINED: 'neutral', REVOKED: 'danger', JOINED: 'teal', EXPIRED: 'neutral' };
 export const OfferStatusBadge = ({ status }: { status: OfferStatus }) => <Badge tone={offerTone[status]}>{humanize(status)}</Badge>;
 
 const num = (n: number) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, '').replace(/\.$/, ''));
@@ -100,6 +100,12 @@ export function describeRule(r: EligibilityRule, lookup?: { departments?: Record
     case 'VERIFIED_PROFILE': return 'Profile verified by the placement office';
     case 'MAX_OFFERS': return r.value === 0 ? 'Not already placed' : `Holding at most ${r.value} offer${r.value === 1 ? '' : 's'}`;
     case 'NO_ACCEPTED_OFFER': return 'Has not accepted another offer';
+    case 'ONE_JOB': {
+      const more = [];
+      if (r.minIncreasePercent != null) more.push(`${num(r.minIncreasePercent)}% more`);
+      if (r.minCtcLpa != null) more.push(`at least ${num(r.minCtcLpa)} LPA`);
+      return more.length ? `After accepting a job, only roles paying ${more.join(' and ')}` : 'One job per student';
+    }
     case 'PACKAGE_UPGRADE': {
       const parts = [];
       if (r.minIncreasePercent != null) parts.push(`${num(r.minIncreasePercent)}% more than the best offer held`);
@@ -240,8 +246,8 @@ export function RuleBuilder({
           </div>
         );
       })}
-      <div className="flex items-center gap-2">
-        <Select className="h-8 w-64" aria-label="Criterion to add" value={adding} onChange={(e) => setAdding(e.target.value as RuleType)}>
+      <div className="flex flex-wrap items-center gap-2">
+        <Select className="h-8 w-full sm:w-64" aria-label="Criterion to add" value={adding} onChange={(e) => setAdding(e.target.value as RuleType)}>
           {types.map((t) => <option key={t.type} value={t.type}>{t.label}</option>)}
         </Select>
         <Button type="button" size="sm" variant="outline" onClick={() => onChange([...rules, defaultRule(adding)])}><LuPlus /> Add criterion</Button>

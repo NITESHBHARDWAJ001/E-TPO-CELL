@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Input } from '@/components/ui/form-controls';
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/primitives';
 import { EmptyState, ErrorState, PageHeader, TableSkeleton } from '@/components/shared';
+import { BondInputs, bondLine, bondProblem, emptyBond, toBond } from '@/modules/placements/Bond';
 import { formatCtc, OfferStatusBadge } from '@/modules/placements/common';
 import { api, errorMessage, files } from '@/lib/api';
 import { formatDate } from '@/lib/utils';
@@ -42,6 +43,7 @@ function Candidate({ c, base, queryKey }: { c: OfferCandidate; base: string; que
   const done = (message: string) => ({ onSuccess: () => { toast.success(message); }, onError: (e: unknown) => toast.error(errorMessage(e)), onSettled: () => qc.invalidateQueries({ queryKey }) });
   const [form, setForm] = useState({ title: '', ctc: '', stipend: '', location: '', joining: '' });
   const [file, setFile] = useState<File | null>(null);
+  const [bond, setBond] = useState(emptyBond);
   const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
   const send = useMutation({
     mutationFn: async () => {
@@ -52,6 +54,7 @@ function Candidate({ c, base, queryKey }: { c: OfferCandidate; base: string; que
         stipendMonthly: form.stipend ? Number(form.stipend) : null,
         location: form.location || null,
         joiningDate: form.joining || null,
+        ...toBond(bond),
       });
       if (file) await files.upload(`${base}/${id}/letter`, file, 'PUT');
     },
@@ -68,6 +71,8 @@ function Candidate({ c, base, queryKey }: { c: OfferCandidate; base: string; que
 
   function submit(e: FormEvent) {
     e.preventDefault();
+    const problem = bondProblem(bond);
+    if (problem) return void toast.error(problem);
     send.mutate();
   }
 
@@ -80,7 +85,7 @@ function Candidate({ c, base, queryKey }: { c: OfferCandidate; base: string; que
         </CardTitle>
         {shown && (
           <CardDescription>
-            {shown.title} · {formatCtc(shown.ctcLpa, null, shown.stipendMonthly)}{shown.location ? ` · ${shown.location}` : ''}{shown.joiningDate ? ` · joining ${formatDate(shown.joiningDate)}` : ''}
+            {shown.title} · {formatCtc(shown.ctcLpa, null, shown.stipendMonthly)}{shown.location ? ` · ${shown.location}` : ''}{shown.joiningDate ? ` · joining ${formatDate(shown.joiningDate)}` : ''}{bondLine(shown) ? ` · ${bondLine(shown)}` : ''}
           </CardDescription>
         )}
       </CardHeader>
@@ -104,6 +109,7 @@ function Candidate({ c, base, queryKey }: { c: OfferCandidate; base: string; que
             <Field label="Location" htmlFor={`${id}-location`}><Input id={`${id}-location`} maxLength={120} value={form.location} onChange={set('location')} /></Field>
             <Field label="Joining date" htmlFor={`${id}-joining`}><Input id={`${id}-joining`} type="date" value={form.joining} onChange={set('joining')} /></Field>
             <Field label="Offer letter (PDF)" htmlFor={`${id}-letter`}><Input id={`${id}-letter`} type="file" accept="application/pdf" onChange={(e) => setFile(e.target.files?.[0] ?? null)} /></Field>
+            <BondInputs id={id} value={bond} onChange={setBond} />
             <div className="sm:col-span-2 lg:col-span-3"><Button type="submit" size="sm" loading={send.isPending}>Send to placement office</Button></div>
           </form>
         )}
