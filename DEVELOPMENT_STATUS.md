@@ -536,3 +536,13 @@ Migration `20261223090000_bond_offer_reports_office_questions` has to be applied
 
 Browser check: report, approve, accept with a bond, ask, answer and share were done on screen. Not seen on screen: sending a reported offer back, the bond fields in the recruiter portal and company console, and notifications of these kinds as browser pushes.
 Not built: attachments in questions, assigning a question to one staff member, reported offers from alumni.
+
+## Update, 27 December 2026: student home, late eligibility, easier navigation
+
+Built, with backend tests (276 in 34 files), frontend tests (9), type-check and build passing. No database change.
+- **Student home** (`GET /my-home`): to do (offers, open company tests, tasks and assessments, reported offers, profile, mentorship and referral requests), coming up (interviews, rounds, drive days, events), drives to apply to, applications, profile, announcements. Replaces the old placeholder page for students and alumni. Staff keep theirs.
+- **Late eligibility notice**: the job worker checks open drives every 30 minutes and tells students who have become eligible since publishing, once per drive. They then get deadline reminders and deadline changes too. Needs `npm run worker` to be running.
+- **Navigation**: `/app` opens a person's only workspace directly (the list is at `/app?all=1`); students have a shorter menu with alumni pages folded, and My tasks and Learning reached from My preparation; "Opportunities" is now called "Drives"; search and sort on the drive list; drives already applied to appear only under My applications.
+
+Seen in the browser: home (student, alumnus, staff), menu, search, workspace redirect. The late notice was checked by tests only.
+Suggested, not built: round instructions, company questions when applying, help after a rejection, prompt to share an interview experience.

@@ -1,12 +1,12 @@
 import { useOfflineNotice } from '@/lib/offline';
-import { dashboardPath } from '@/lib/dashboard';
+import { ALL_WORKSPACES, dashboardPath } from '@/lib/dashboard';
 import { useCompanyAddon } from '@/modules/company-drive/CompanyPages';
 import { useEffect, useMemo, useState, type ComponentType } from 'react';
 import { Link, NavLink, Outlet, useLocation, useMatch, useNavigate } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Command } from 'cmdk';
 import {
-  LuBell, LuBuilding2, LuCalendarRange, LuChevronsUpDown, LuClipboardCheck, LuFileClock, LuGauge, LuHistory, LuInbox, LuKeyRound,
+  LuBell, LuBuilding2, LuCalendarRange, LuChevronDown, LuChevronsUpDown, LuClipboardCheck, LuFileClock, LuGauge, LuHistory, LuInbox, LuKeyRound,
   LuLayoutGrid, LuLogOut, LuMail, LuMenu, LuMoon, LuPlus, LuSearch, LuSettings, LuShieldCheck, LuSun, LuUser, LuUsers, LuX,
   LuIdCard, LuGraduationCap, LuUpload, LuUserRound, LuContact, LuHandshake, LuBriefcase, LuCalendarDays,
   LuBug, LuHeartHandshake, LuMapPinned, LuNotebookPen, LuFileSpreadsheet, LuFactory, LuClock, LuChartColumn, LuMegaphone, LuTrophy, LuScale, LuRocket, LuGift, LuBookOpen, LuListChecks, LuCircleHelp, LuMessagesSquare, LuTarget, LuListTodo,
@@ -32,9 +32,13 @@ interface NavItem {
   /** Limit to one membership type (e.g. staff-only views that students could otherwise reach by permission). */
   userType?: 'ORGANIZATION_STAFF' | 'STUDENT_ALUMNI';
   end?: boolean;
+  /** Reached from another page and from "Jump to", so it is left out of the side menu. `under` is the menu entry to light up. */
+  under?: string;
 }
 interface NavGroup {
   title?: string;
+  /** Closed until opened, or until one of its pages is showing. */
+  folded?: boolean;
   items: NavItem[];
 }
 
@@ -143,9 +147,51 @@ const orgNav = (base: string): NavGroup[] => [
   {
     title: 'Institution',
     items: [
-      { to: `${base}/academics`, label: 'Academic structure', icon: LuCalendarRange, perms: ['academics.read', 'academics.manage'] },
+      { to: `${base}/academics`, label: 'Academic structure', icon: LuCalendarRange, perms: ['academics.read', 'academics.manage'], userType: 'ORGANIZATION_STAFF' },
       { to: `${base}/settings`, label: 'Settings', icon: LuSettings, perms: ['organization.settings.read', 'organization.settings.manage'] },
       { to: `${base}/audit`, label: 'Audit log', icon: LuClipboardCheck, perms: ['audit.read'] },
+    ],
+  },
+];
+
+/** Students who can apply get a shorter menu, in the order they use it. */
+const studentNav = (base: string): NavGroup[] => [
+  {
+    items: [
+      { to: base, label: 'Home', icon: LuLayoutGrid, end: true },
+      { to: `${base}/profile`, label: 'My profile', icon: LuIdCard, perms: ['student.profile.update.own', 'student.profile.read.own'] },
+      { to: `${base}/announcements`, label: 'Announcements', icon: LuMegaphone },
+    ],
+  },
+  {
+    title: 'Placements',
+    items: [
+      { to: `${base}/opportunities`, label: 'Drives', icon: LuRocket },
+      { to: `${base}/my-offers`, label: 'My offers', icon: LuGift },
+      { to: `${base}/plan`, label: 'My plan', icon: LuMapPinned },
+      { to: `${base}/ask`, label: 'Ask the placement office', icon: LuCircleHelp },
+    ],
+  },
+  {
+    title: 'Preparation',
+    items: [
+      { to: `${base}/preparation`, label: 'My preparation', icon: LuTarget, perms: ['preparation.task.submit'] },
+      { to: `${base}/learning/tasks/mine`, label: 'My tasks', icon: LuListTodo, perms: ['preparation.task.submit'], under: `${base}/preparation` },
+      { to: `${base}/learning`, label: 'Learning programmes', icon: LuBookOpen, perms: ['preparation.program.read'], under: `${base}/preparation` },
+      { to: `${base}/assessments`, label: 'Practice tests', icon: LuListChecks, perms: ['assessment.attempt'] },
+      { to: `${base}/interviews`, label: 'Mock interviews', icon: LuMessagesSquare, perms: ['interview.ai.practice'] },
+      { to: `${base}/experiences`, label: 'Interview experiences', icon: LuNotebookPen, perms: ['placement.drive.read', 'alumni.read'] },
+    ],
+  },
+  {
+    title: 'Alumni and events',
+    folded: true,
+    items: [
+      { to: `${base}/alumni/me`, label: 'My alumni profile', icon: LuUserRound, perms: ['alumni.profile.update.own'] },
+      { to: `${base}/alumni/directory`, label: 'Directory', icon: LuContact, perms: ['alumni.read'] },
+      { to: `${base}/alumni/mentorship`, label: 'Mentorship', icon: LuHandshake, perms: ['mentorship.request', 'alumni.mentor'] },
+      { to: `${base}/alumni/referrals`, label: 'Referrals', icon: LuBriefcase, perms: ['alumni.read'] },
+      { to: `${base}/alumni/events`, label: 'Events', icon: LuCalendarDays, perms: ['alumni.read', 'alumni.event.register'] },
     ],
   },
 ];
@@ -205,11 +251,12 @@ export function AppLayout() {
     }
     if (orgId && orgMe) {
       const can = (p: string) => Boolean(orgMe.permissions[p]);
-      return orgNav(`/app/org/${orgId}`)
+      const nav = orgMe.userType === 'STUDENT_ALUMNI' && can('placement.application.apply') ? studentNav : orgNav;
+      return nav(`/app/org/${orgId}`)
         .map((g) => ({ ...g, items: g.items.filter((i) => (!i.perms || i.perms.some(can)) && (!i.userType || i.userType === orgMe.userType) && (visitsOn || !i.to.endsWith('/campus-visits'))) }))
         .filter((g) => g.items.length);
     }
-    return [{ items: [{ to: '/app', label: 'My workspaces', icon: LuLayoutGrid, end: true }, { to: '/app/join', label: 'Join an organization', icon: LuPlus }] }];
+    return [{ items: [{ to: ALL_WORKSPACES, label: 'My workspaces', icon: LuLayoutGrid, end: true }, { to: '/app/join', label: 'Join an organization', icon: LuPlus }] }];
   }, [isPlatform, orgId, orgMe, recruiterId, companyAddon, visitsOn]);
 
   // The dashboard of whatever workspace is open; outside one, the person's own.
@@ -219,7 +266,11 @@ export function AppLayout() {
   const contextLabel = isPlatform ? 'Platform console' : orgMe ? orgMe.organization.name : recruiterAccount ? recruiterAccount.company.name : 'Personal';
 
   // The longest matching address wins, so "Load marks" doesn't also light up "Students".
-  const here = groups.flatMap((g) => g.items).filter((i) => pathname === i.to || (!i.end && pathname.startsWith(`${i.to}/`))).sort((a, b) => b.to.length - a.to.length)[0]?.to;
+  const current = groups.flatMap((g) => g.items).filter((i) => pathname === i.to || (!i.end && pathname.startsWith(`${i.to}/`))).sort((a, b) => b.to.length - a.to.length)[0];
+  const here = current?.under ?? current?.to;
+  const [unfolded, setUnfolded] = useState(false);
+
+  const shown = (g: NavGroup) => !g.folded || unfolded || g.items.some((i) => i.to === here);
 
   const sidebar = (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
@@ -259,7 +310,7 @@ export function AppLayout() {
               </DropdownMenuItem>
             ))}
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => navigate('/app')}>
+            <DropdownMenuItem onSelect={() => navigate(ALL_WORKSPACES)}>
               <LuLayoutGrid /> All workspaces
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => navigate('/app/join')}>
@@ -271,9 +322,13 @@ export function AppLayout() {
       <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-2" aria-label="Workspace">
         {groups.map((g, gi) => (
           <div key={g.title ?? gi}>
-            {g.title && <div className="mb-1.5 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted">{g.title}</div>}
-            <ul className="space-y-0.5">
-              {g.items.map((i) => (
+            {g.folded ? (
+              <button type="button" aria-expanded={shown(g)} onClick={() => setUnfolded((v) => !v)} className="mb-1.5 flex w-full cursor-pointer items-center justify-between rounded px-2.5 py-1 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted hover:text-white">
+                {g.title}<LuChevronDown className={cn('size-3.5 transition-transform', shown(g) && 'rotate-180')} />
+              </button>
+            ) : g.title && <div className="mb-1.5 px-2.5 text-[10.5px] font-semibold uppercase tracking-[0.08em] text-sidebar-muted">{g.title}</div>}
+            <ul className="space-y-0.5" hidden={!shown(g)}>
+              {g.items.filter((i) => !i.under).map((i) => (
                 <li key={i.to}>
                   <NavLink
                     to={i.to}
@@ -383,7 +438,7 @@ const SEGMENT_LABELS: Record<string, string> = {
   students: 'Students', profile: 'My profile', import: 'Bulk import', alumni: 'Alumni', directory: 'Directory', mentorship: 'Mentorship',
   referrals: 'Referrals', events: 'Events', me: 'My alumni profile',
   companies: 'Companies', analytics: 'Analytics', announcements: 'Announcements', discover: 'Discover', 'follow-ups': 'Follow-ups', drives: 'Drives', edit: 'Edit', placements: 'Placements', policy: 'Placement policy', offers: 'Offers',
-  opportunities: 'Opportunities', preparation: 'My preparation', learning: 'Learning', tasks: 'Tasks', mine: 'My tasks', reviews: 'Review queue', groups: 'Student groups', questions: 'Question bank', interviews: 'Mock interviews', assessments: 'Assessments', results: 'Results', attempts: 'Attempt', 'my-offers': 'My offers', attend: 'Attendance', recruiter: 'Recruiter portal', 'campus-visits': 'Campus visits', visits: 'Campus visits', 'company-network': 'All colleges',
+  opportunities: 'Drives', preparation: 'My preparation', learning: 'Learning', tasks: 'Tasks', mine: 'My tasks', reviews: 'Review queue', groups: 'Student groups', questions: 'Question bank', interviews: 'Mock interviews', assessments: 'Assessments', results: 'Results', attempts: 'Attempt', 'my-offers': 'My offers', attend: 'Attendance', recruiter: 'Recruiter portal', 'campus-visits': 'Campus visits', visits: 'Campus visits', 'company-network': 'All colleges',
 };
 
 function Breadcrumbs({ orgName, recruiterCompany }: { orgName?: string; recruiterCompany?: string }) {
@@ -413,7 +468,7 @@ function Breadcrumbs({ orgName, recruiterCompany }: { orgName?: string; recruite
     }
     crumbs.push({ label: SEGMENT_LABELS[p] ?? 'Details', to: acc });
   }
-  if (!crumbs.length) crumbs.push({ label: 'Workspaces', to: '/app' });
+  if (!crumbs.length) crumbs.push({ label: 'Workspaces', to: ALL_WORKSPACES });
   return (
     <nav aria-label="Breadcrumb" className="min-w-0">
       <ol className="flex items-center gap-1.5 truncate text-[13px]">

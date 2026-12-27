@@ -8,6 +8,7 @@ import { EmptyState, ErrorState, TableSkeleton } from '@/components/shared';
 import { api, ApiError } from '@/lib/api';
 import { OrgProvider, orgMeQuery, useOrg } from '@/lib/org';
 import type { Batch, Department, RoleSummary, ScopeType } from '@/types/api';
+import { ALL_WORKSPACES } from '@/lib/dashboard';
 import { Link } from 'react-router-dom';
 
 /** Loads the caller's org context (membership + permissions) before rendering the workspace. */
@@ -17,11 +18,11 @@ export function OrgGate() {
   if (q.isLoading) return <Card><TableSkeleton rows={8} /></Card>;
   if (q.error) {
     const status = q.error instanceof ApiError ? q.error.status : 0;
-    if (status === 404) return <Navigate to="/app" replace />;
+    if (status === 404) return <Navigate to={ALL_WORKSPACES} replace />;
     return (
       <Card>
         {status === 403 ? (
-          <EmptyState icon={<LuLock />} title="No access to this workspace" description={q.error.message} action={<Button asChild variant="outline"><Link to="/app">Back to workspaces</Link></Button>} />
+          <EmptyState icon={<LuLock />} title="No access to this workspace" description={q.error.message} action={<Button asChild variant="outline"><Link to={ALL_WORKSPACES}>Back to workspaces</Link></Button>} />
         ) : (
           <ErrorState error={q.error} onRetry={q.refetch} />
         )}

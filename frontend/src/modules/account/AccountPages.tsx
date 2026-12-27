@@ -1,6 +1,7 @@
 import { TwoFactorCard } from './TwoFactorCard';
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { ALL_WORKSPACES, dashboardPath } from '@/lib/dashboard';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -21,6 +22,14 @@ import { PrivacyCard } from './PrivacyCard';
 
 // ── Workspaces home ──
 export function WorkspacesPage() {
+  const { user } = useAuth();
+  const [params] = useSearchParams();
+  const only = dashboardPath(user);
+  if (only !== '/app' && !params.has('all')) return <Navigate to={only} replace />;
+  return <WorkspaceList />;
+}
+
+function WorkspaceList() {
   const { user } = useAuth();
   const memberships = user?.memberships ?? [];
   return (
@@ -217,7 +226,7 @@ function JoinForm({ orgId }: { orgId: string }) {
       const r = await api.post<{ status: string }>('/memberships/join', payload);
       await reload();
       toast.success(r.status === 'ACTIVE' ? `You’ve joined ${o.name}` : 'Request sent — you’ll be notified once it’s verified');
-      navigate(r.status === 'ACTIVE' ? `/app/org/${orgId}` : '/app');
+      navigate(r.status === 'ACTIVE' ? `/app/org/${orgId}` : ALL_WORKSPACES);
     } catch (e) {
       setError(e instanceof ApiError ? e.message : errorMessage(e));
     }

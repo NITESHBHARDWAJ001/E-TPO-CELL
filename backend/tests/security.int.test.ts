@@ -114,7 +114,7 @@ describe.skipIf(!hasDb)('every organisation route is protected', () => {
     const reviewed = ['academic-sessions', 'ai/status', 'alumni/directory', 'alumni/events', 'alumni/mentorships', 'alumni/referrals', 'announcements', 'assessments', 'assessments/attempts/mine',
       'batches', 'departments', 'interviews/sessions/mine', 'interviews/templates', 'learning/dashboard', 'learning/paths', 'learning/tasks/mine', 'me', 'my-offers',
       // Own plan, calendar and reported offers; office-questions returns only published answers; experiences returns published entries and the caller's own only.
-      'my-plan', 'my-calendar', 'my-offer-reports', 'office-questions', 'experiences', 'experiences/companies', 'opportunities', 'overview', 'placements/policy'];
+      'my-home', 'my-plan', 'my-calendar', 'my-offer-reports', 'office-questions', 'experiences', 'experiences/companies', 'opportunities', 'overview', 'placements/policy'];
     expect(reachable.filter((x) => !reviewed.includes(x.replace(/^get \//, '')))).toEqual([]);
   }, 120_000);
 

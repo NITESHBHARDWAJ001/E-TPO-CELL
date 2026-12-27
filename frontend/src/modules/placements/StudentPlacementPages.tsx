@@ -10,7 +10,7 @@ import { Button } from '@/components/ui/button';
 import { Field, Select } from '@/components/ui/form-controls';
 import { Badge, Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/primitives';
 import { ConfirmDialog, Dialog, DialogBody, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, Tabs, TabsList, TabsTrigger } from '@/components/ui/overlays';
-import { EmptyState, ErrorState, KeyValue, PageHeader, TableSkeleton } from '@/components/shared';
+import { EmptyState, ErrorState, KeyValue, PageHeader, SearchInput, TableSkeleton } from '@/components/shared';
 import { api, errorMessage, files } from '@/lib/api';
 import { useOrg } from '@/lib/org';
 import { cn, formatDate, formatDateTime, humanize } from '@/lib/utils';
@@ -29,23 +29,42 @@ export function OpportunitiesPage() {
   return <RequirePerm perm="placement.application.apply"><OpportunitiesInner /></RequirePerm>;
 }
 
+type Sort = 'closing' | 'newest' | 'pay' | 'skills';
+const pay = (o: OpportunityListItem) => o.ctcMaxLpa ?? o.ctcMinLpa ?? (o.stipendMonthly ? (o.stipendMonthly * 12) / 100_000 : -1);
+const skillShare = (o: OpportunityListItem) => (o.fit ? o.fit.matched.length / (o.fit.matched.length + o.fit.missing.length) : -1);
+/** Search and order for the list already on the page. The server's own order is "closing soonest". */
+export function arrange(list: OpportunityListItem[], find: string, sort: Sort) {
+  const words = find.toLowerCase().split(/\s+/).filter(Boolean);
+  const hits = list.filter((o) => { const text = [o.title, o.company.name, ...o.locations, ...o.requiredSkills].join(' ').toLowerCase(); return words.every((w) => text.includes(w)); });
+  if (sort === 'newest') return hits.sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
+  if (sort === 'pay') return hits.sort((a, b) => pay(b) - pay(a));
+  if (sort === 'skills') return hits.sort((a, b) => skillShare(b) - skillShare(a));
+  return hits;
+}
+
 function OpportunitiesInner() {
   const { orgId, path } = useOrg();
   const [tab, setTab] = useState<'open' | 'applied' | 'past'>('open');
   const [onlyEligible, setOnlyEligible] = useState(false);
   const q = useQuery({ queryKey: ['org', orgId, 'opportunities', tab], queryFn: () => api.get<{ items: OpportunityListItem[] }>(`/orgs/${orgId}/opportunities`, { tab }).then((r) => r.items) });
-  const items = (q.data ?? []).filter((o) => !onlyEligible || o.eligible);
+  const [find, setFind] = useState('');
+  const [sort, setSort] = useState<Sort>('closing');
+  const items = arrange(q.data ?? [], find, tab === 'open' ? sort : 'closing').filter((o) => tab !== 'open' || !onlyEligible || o.eligible);
   return (
     <>
-      <PageHeader title="Opportunities" description="Placement drives from your placement office. Eligibility is checked against your verified profile." actions={<><Button variant="outline" onClick={() => downloadCalendar(orgId)}><LuCalendarPlus /> Save my dates</Button><Button variant="outline" asChild><Link to={path('/my-offers')}><LuTrophy /> My offers</Link></Button></>} />
+      <PageHeader title="Drives" description="Placement drives from your placement office. Eligibility is checked against your verified profile." actions={<><Button variant="outline" onClick={() => downloadCalendar(orgId)}><LuCalendarPlus /> Save my dates</Button><Button variant="outline" asChild><Link to={path('/my-offers')}><LuTrophy /> My offers</Link></Button></>} />
       <div className="mb-4 flex flex-wrap items-center gap-3">
         <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
           <TabsList><TabsTrigger value="open">Open</TabsTrigger><TabsTrigger value="applied">My applications</TabsTrigger><TabsTrigger value="past">Past</TabsTrigger></TabsList>
         </Tabs>
         {tab === 'open' && <label className="flex items-center gap-2 text-sm"><input type="checkbox" className="size-4" checked={onlyEligible} onChange={(e) => setOnlyEligible(e.target.checked)} /> Only drives I’m eligible for</label>}
       </div>
+      <div className="mb-4 flex flex-wrap gap-3">
+        <SearchInput value={find} onChange={setFind} placeholder="Search company, role, place or skill" className="w-full sm:w-80" />
+        {tab === 'open' && <div className="w-full sm:w-52"><Select aria-label="Sort by" value={sort} onChange={(e) => setSort(e.target.value as Sort)}><option value="closing">Closing soonest</option><option value="newest">Newest first</option><option value="pay">Highest pay</option><option value="skills">Best skill match</option></Select></div>}
+      </div>
       {q.isLoading ? <Card><TableSkeleton rows={5} /></Card> : q.error ? <Card><ErrorState error={q.error} onRetry={q.refetch} /></Card> : !items.length ? (
-        <Card><EmptyState icon={<LuBriefcase />} title={tab === 'applied' ? 'No applications yet' : tab === 'past' ? 'No past drives' : 'No open drives right now'} description={tab === 'open' ? 'You’ll get a notification when a drive you’re eligible for is published.' : undefined} /></Card>
+        <Card><EmptyState icon={<LuBriefcase />} title={find ? 'Nothing matches your search' : tab === 'applied' ? 'No applications yet' : tab === 'past' ? 'No past drives' : 'No open drives right now'} description={tab === 'open' ? 'You’ll get a notification when a drive you’re eligible for is published.' : undefined} /></Card>
       ) : (
         <div className="grid gap-3 md:grid-cols-2">
           {items.map((o) => (
@@ -97,7 +116,7 @@ function OpportunityInner() {
   return (
     <>
       <PageHeader
-        eyebrow={<Link to={path('/opportunities')} className="hover:underline">Opportunities</Link>}
+        eyebrow={<Link to={path('/opportunities')} className="hover:underline">Drives</Link>}
         title={o.title}
         description={`${o.company.name} · ${EMPLOYMENT_LABEL[o.employmentType]}`}
         actions={

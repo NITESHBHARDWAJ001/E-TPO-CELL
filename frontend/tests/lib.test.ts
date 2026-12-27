@@ -1,4 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dashboardPath } from '../src/lib/dashboard';
+import { dayWord } from '../src/modules/organization/StudentHome';
+import { arrange } from '../src/modules/placements/StudentPlacementPages';
+import type { Me } from '../src/types/api';
+import type { OpportunityListItem } from '../src/types/placements';
 import { cleanRoute, isChunkError } from '../src/lib/report-error';
 import { readSheet } from '../src/modules/students/sheet';
 import { describeRule, formatCtc, ruleProblem } from '../src/modules/placements/common';
@@ -38,5 +43,27 @@ describe('placement wording', () => {
   it('explains the one-job rule and catches an unfinished rule', () => {
     expect(describeRule({ type: 'ONE_JOB' } as never).length).toBeGreaterThan(5);
     expect(ruleProblem({ type: 'DEPARTMENTS', departmentIds: [] })).toBeTruthy();
+  });
+});
+
+describe('student home and drive list', () => {
+  const drive = (o: Partial<OpportunityListItem>) => ({ title: 'Role', company: { id: 'c', name: 'Acme' }, locations: [], requiredSkills: [], ctcMinLpa: null, ctcMaxLpa: null, stipendMonthly: null, publishedAt: null, fit: null, ...o }) as OpportunityListItem;
+  it('names days by the calendar, not by 24-hour blocks', () => {
+    const now = new Date(2026, 11, 27, 23, 0);
+    expect(dayWord(new Date(2026, 11, 28, 1, 0).toISOString(), now)).toMatch(/^Tomorrow/);
+    expect(dayWord(new Date(2026, 11, 27, 23, 30).toISOString(), now)).toMatch(/^Today/);
+    expect(dayWord(new Date(2026, 11, 26, 23, 30).toISOString(), now)).not.toMatch(/^To/);
+  });
+  it('finds drives by every word and sorts by pay with undisclosed pay last', () => {
+    const list = [drive({ id: 'none' }), drive({ id: 'low', ctcMinLpa: 4, locations: ['Pune'] }), drive({ id: 'high', ctcMaxLpa: 12, title: 'Java Engineer', locations: ['Pune'] })];
+    expect(arrange(list, '', 'pay').map((o) => o.id)).toEqual(['high', 'low', 'none']);
+    expect(arrange(list, 'pune java', 'closing').map((o) => o.id)).toEqual(['high']);
+    expect(list.map((o) => o.id)).toEqual(['none', 'low', 'high']); // the cached list is left as it was
+  });
+  it('opens the only workspace and lists several', () => {
+    const m = (id: string, status = 'ACTIVE') => ({ status, organization: { id, status: 'ACTIVE' } });
+    expect(dashboardPath({ memberships: [m('a')] } as unknown as Me)).toBe('/app/org/a');
+    expect(dashboardPath({ memberships: [m('a'), m('b')] } as unknown as Me)).toBe('/app');
+    expect(dashboardPath({ memberships: [m('a', 'PENDING_VERIFICATION')] } as unknown as Me)).toBe('/app');
   });
 });

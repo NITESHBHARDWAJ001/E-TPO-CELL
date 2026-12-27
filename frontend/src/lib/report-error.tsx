@@ -30,7 +30,7 @@ export function CrashPage() {
     <div className="flex min-h-[70vh] flex-col items-center justify-center gap-4 px-6 text-center" role="alert">
       <h1 className="text-xl font-semibold">{moved ? 'This page needs a reload' : 'Something broke on this page'}</h1>
       <p className="max-w-md text-sm text-muted-foreground">{moved ? 'Either the site was just updated or your connection dropped.' : 'The problem has been reported. Reloading usually helps; anything you had already saved is safe.'}</p>
-      <div className="flex gap-2"><Button onClick={() => location.reload()}>Reload</Button><Button variant="outline" onClick={() => location.assign('/app')}>Go to my dashboard</Button></div>
+      <div className="flex gap-2"><Button onClick={() => location.reload()}>Reload</Button><Button variant="outline" onClick={() => location.assign('/app?all=1')}>Go to my dashboard</Button></div>
     </div>
   );
 }

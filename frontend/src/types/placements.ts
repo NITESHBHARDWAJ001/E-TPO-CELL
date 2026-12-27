@@ -322,6 +322,7 @@ export interface OpportunityListItem {
   ctcMaxLpa: number | null;
   stipendMonthly: number | null;
   bondMonths: number | null;
+  publishedAt: string | null;
   applicationDeadline: string | null;
   driveDate: string | null;
   requiredSkills: string[];

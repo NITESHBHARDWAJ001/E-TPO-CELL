@@ -11,6 +11,7 @@ import { CODE_JOB, evaluateCodingAnswer, finaliseExpired } from '../modules/asse
 
 import { purgeCaptures } from '../modules/company-drive/proctor.service.js';
 import { PUSH_JOB } from '../services/notify.js';
+import { tellNewlyEligible } from '../modules/placements/late-eligible.js';
 import { expireOffers } from '../modules/placements/offer-rules.js';
 import { recordError } from '../services/errors-log.js';
 import { runReminders } from '../services/reminders.js';
@@ -46,6 +47,7 @@ async function loop() {
   let lastCleanup = 0;
   let lastSweep = 0;
   let lastReminders = 0;
+  let lastEligible = 0;
   while (running) {
     try {
       if (Date.now() - lastCleanup > 6 * 3600_000) {
@@ -66,6 +68,11 @@ async function loop() {
         if (c.interviews + c.deadlines + c.tasks + c.offers) logger.info(c, 'Reminders sent');
         await prisma.reminderLog.deleteMany({ where: { createdAt: { lt: new Date(Date.now() - 30 * 86_400_000) } } });
         lastReminders = Date.now();
+      }
+      if (Date.now() - lastEligible > 30 * 60_000) {
+        lastEligible = Date.now(); // set first: a failure waits for the next turn instead of repeating a heavy pass
+        const told = await tellNewlyEligible();
+        if (told) logger.info({ told }, 'Told students about drives they now qualify for');
       }
       const n = await jobs.runOnce();
       if (n === 0) await new Promise((r) => setTimeout(r, POLL_MS));

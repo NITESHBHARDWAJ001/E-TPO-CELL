@@ -13,6 +13,7 @@ import * as changes from './changes.service.js';
 import * as day from './drive-day.service.js';
 import * as exp from './exports.service.js';
 import * as risk from './at-risk.service.js';
+import { myHome } from './home.service.js';
 import { planner } from './planner.service.js';
 import * as seasons from './seasons.service.js';
 import * as s from './placements.schemas.js';
@@ -100,6 +101,11 @@ placementsRouter.get('/placements/at-risk', requirePermission('student.profile.r
 placementsRouter.post('/placements/at-risk/note', requirePermission('announcement.create'), validate({ body: risk.nudgeBody }), asyncHandler(async (req, res) => {
   staffOnly(req);
   res.json(await risk.nudge(ctxOf(req), req.body, req));
+}));
+
+placementsRouter.get('/my-home', asyncHandler(async (req, res) => {
+  studentOnly(req);
+  res.json(await myHome(ctxOf(req)));
 }));
 
 placementsRouter.get('/my-plan', requirePermission('placement.drive.read'), asyncHandler(async (req, res) => {

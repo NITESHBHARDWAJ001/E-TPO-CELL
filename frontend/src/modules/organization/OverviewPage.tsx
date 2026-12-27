@@ -6,6 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { EmptyState, ErrorState, PageHeader, StatCard, TableSkeleton } from '@/components/shared';
 import { api } from '@/lib/api';
 import { useOrg } from '@/lib/org';
+import { StudentHome } from './StudentHome';
 import { humanize, timeAgo } from '@/lib/utils';
 
 interface Overview {
@@ -18,14 +19,17 @@ interface Overview {
 }
 
 export function OrgOverviewPage() {
+  return useOrg().me.userType === 'STUDENT_ALUMNI' ? <StudentHome /> : <StaffOverview />;
+}
+
+function StaffOverview() {
   const { orgId, me, can, canAny, path } = useOrg();
   const q = useQuery({ queryKey: ['org', orgId, 'overview'], queryFn: () => api.get<Overview>(`/orgs/${orgId}/overview`) });
-  const isStudent = me.userType === 'STUDENT_ALUMNI';
 
   return (
     <>
       <PageHeader
-        eyebrow={isStudent ? 'Student workspace' : 'Organization workspace'}
+        eyebrow="Organization workspace"
         title={me.organization.name}
         description={[me.organization.city, me.organization.state].filter(Boolean).join(', ') || undefined}
       />
@@ -74,11 +78,6 @@ export function OrgOverviewPage() {
                   {can('membership.invite') && <Button size="sm" variant="outline" asChild><Link to={path('/invitations')}><LuMail /> Invite people</Link></Button>}
                   {can('role.read') && <Button size="sm" variant="outline" asChild><Link to={path('/roles')}><LuKeyRound /> Roles & permissions</Link></Button>}
                 </div>
-                {isStudent && (
-                  <p className="rounded-md bg-accent/50 p-3 text-sm text-accent-foreground">
-                    Your profile, placement drives, preparation programmes and mock interviews will appear here as those modules are released for your institution.
-                  </p>
-                )}
               </CardContent>
             </Card>
             {q.data!.recentActivity && (

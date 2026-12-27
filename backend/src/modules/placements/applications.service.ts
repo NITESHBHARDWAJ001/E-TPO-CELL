@@ -48,14 +48,14 @@ export async function listOpportunities(ctx: OrgContext, tab: 'open' | 'applied'
     tab === 'applied'
       ? { id: { in: appliedIds } }
       : tab === 'open'
-        ? { status: 'PUBLISHED', OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: now } }] }
+        ? { status: 'PUBLISHED', id: { notIn: appliedIds }, OR: [{ applicationDeadline: null }, { applicationDeadline: { gte: now } }] }
         : { OR: [{ status: { in: ['CLOSED', 'COMPLETED'] } }, { status: 'PUBLISHED', applicationDeadline: { lt: now } }] };
   const drives = await prisma.placementDrive.findMany({
     where: { AND: [where, { organizationId: ctx.organizationId, deletedAt: null, status: { in: VISIBLE_TO_STUDENTS } }] },
     orderBy: [{ applicationDeadline: { sort: 'asc', nulls: 'last' } }, { publishedAt: 'desc' }],
     take: 200,
     select: {
-      id: true, title: true, status: true, employmentType: true, locations: true, ctcMinLpa: true, ctcMaxLpa: true, stipendMonthly: true, applicationDeadline: true, driveDate: true, bondMonths: true,
+      id: true, title: true, status: true, employmentType: true, locations: true, ctcMinLpa: true, ctcMaxLpa: true, stipendMonthly: true, applicationDeadline: true, driveDate: true, bondMonths: true, publishedAt: true,
       eligibilityRules: true, bypassPolicy: true, requiredSkills: true,
       company: { select: { id: true, name: true } },
     },
@@ -71,7 +71,7 @@ export async function listOpportunities(ctx: OrgContext, tab: 'open' | 'applied'
       eligible: verdict?.eligible ?? false,
       failedChecks: verdict ? verdict.checks.filter((c) => !c.passed).map((c) => c.reason) : ['Only current students can apply to placement drives'],
       fit: skillFit(d.requiredSkills, facts?.skills ?? []),
-      application: app ? { status: app.status, stage: app.currentStage?.name ?? null } : null,
+      application: app ? { status: app.status, stage: ACTIVE_APPLICATION.includes(app.status) ? (app.currentStage?.name ?? null) : null } : null,
       deadlinePassed: Boolean(d.applicationDeadline && d.applicationDeadline < now),
     };
   });
